@@ -1,0 +1,151 @@
+@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url("fonts/barlow-semi-condensed-500-latin.woff2") format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url("fonts/barlow-semi-condensed-600-latin.woff2") format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url("fonts/barlow-semi-condensed-700-latin.woff2") format("woff2")}
+
+/* Look: File Drawer (default). Steel drawer sidebar, colour-coded group tabs, manila tab joining the selected account to a white sheet. */
+:root,
+:root[data-look="drawer"]{
+  --shell:#2f3b36; --shell-fg:#eef2ef; --shell-muted:#b3c1ba; --shell-line:#46554e; --shell-hover:#3a4842;
+  --band:#ecdba9; --band-edge:#d2bd7f;
+  --sel-bg:#ecdba9; --sel-fg:#1b1f1d;
+  --sheet:#ffffff; --ink:#1b1f1d; --ink-2:#4f5a55; --ink-3:#5f6a65;
+  --rule:#e1e5e2; --rule-strong:#b6bfba; --head-bg:#f6f7f6; --row-hover:#f7f9f8; --row-sel:#fbf3dc;
+  --control-line:#c3cbc7; --control-bg:#ffffff;
+  --primary:#2f3b36; --primary-fg:#ffffff;
+  --bank:#3f9a63; --card:#4a7fc9; --prop:#a06a9a;
+  --neg:#b3261e; --neg-on-shell:#ffb4a8; --due-on-shell:#f3c76b;
+  --link:#2f63ad; --hand:var(--ink); --stamp:#c2362b;
+  --cleared:#2f8a55; --reconciled:#1b1f1d;
+  --focus:#c7841a;
+  --label-font:"Barlow Semi Condensed","Arial Narrow",-apple-system,sans-serif;
+  --label-case:uppercase; --label-track:.07em;
+  --bal-weight:500; --bal-bg:transparent; --bal-head-bg:var(--head-bg); --bal-size:1em; --bal-line:none;
+  --chip-display:inline-block;
+  --sheet-radius:0 10px 0 0; --sel-radius:7px 0 0 7px; --sel-bleed:-1px;
+}
+/* Look: Checkbook Register. Safety-paper green shell; the running balance is the boldest column; hand-typed rows in ballpoint blue. */
+:root[data-look="checkbook"]{
+  --shell:#e2eee4; --shell-fg:#1d2420; --shell-muted:#2d5a3d; --shell-line:#a9c6b1; --shell-hover:#d4e6d8;
+  --band:#e2eee4; --band-edge:#a9c6b1;
+  --sel-bg:#ffffff; --sel-fg:#1d2420;
+  --ink:#1d2420; --ink-2:#4b5a51; --ink-3:#58665d;
+  --rule:#d3e3d7; --rule-strong:#2d5a3d; --head-bg:#ffffff; --row-hover:#f5faf6; --row-sel:#fff6d6;
+  --control-line:#a9c6b1;
+  --primary:#2d5a3d;
+  --neg:#b23a2e; --neg-on-shell:#b23a2e; --due-on-shell:#8a5a00;
+  --link:#25408f; --hand:#25408f; --cleared:#2d5a3d; --reconciled:#1d2420;
+  --focus:#b7791f;
+  --label-font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;
+  --label-track:.08em;
+  --bal-weight:700; --bal-bg:#eef5f0; --bal-head-bg:#e2eee4; --bal-size:1.1em; --bal-line:2px solid #2d5a3d;
+  --chip-display:none;
+  --sheet-radius:10px 10px 0 0; --sel-radius:0; --sel-bleed:0;
+}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--shell);
+  display:grid;grid-template-columns:clamp(260px,20vw,320px) 1fr;-webkit-font-smoothing:antialiased}
+::selection{background:#f1d98f;color:var(--ink)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
+button{font:inherit;color:inherit;cursor:pointer}
+.num{font-variant-numeric:tabular-nums lining-nums;text-align:right;white-space:nowrap}
+.label{font-family:var(--label-font);font-weight:600;text-transform:var(--label-case);letter-spacing:var(--label-track)}
+.icon{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* Sidebar */
+.sidebar{color:var(--shell-fg);display:flex;flex-direction:column;min-height:0;padding-top:18px}
+.appname{padding:0 22px 14px;font-size:16px;color:var(--shell-muted)}
+.sidebar nav{display:flex;flex-direction:column}
+.side-item{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;
+  min-height:42px;padding:8px 22px;font-size:17px;color:var(--shell-fg)}
+.side-item:hover{background:var(--shell-hover)}
+.side-item .due{color:var(--due-on-shell);font-weight:600}
+.accounts{overflow:auto;flex:1;padding-bottom:12px}
+.group{margin-top:14px}
+.group-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 18px 6px 22px;font-size:14px;color:var(--shell-muted);white-space:nowrap}
+:root[data-look="checkbook"] .group-head{font-size:12.5px}
+.chip{display:var(--chip-display);width:13px;height:17px;border-radius:3px 3px 0 0;margin-right:10px;vertical-align:-3px}
+.acct{padding-left:46px}
+.acct[aria-current="true"]{background:var(--sel-bg);color:var(--sel-fg);font-weight:600;border-radius:var(--sel-radius);margin-left:10px;
+  width:calc(100% - 10px - var(--sel-bleed));margin-right:var(--sel-bleed);padding-left:36px}
+:root[data-look="checkbook"] .acct[aria-current="true"]{margin-left:0;width:100%;padding-left:46px;box-shadow:inset 0 0 0 1px var(--shell-line)}
+.side-item .neg{color:var(--neg-on-shell)}
+.acct[aria-current="true"] .neg{color:var(--neg)}
+.worth{border-top:1px solid var(--shell-line);padding:16px 22px;display:flex;justify-content:space-between;font-size:18px}
+
+/* Main */
+main{background:var(--band);display:flex;flex-direction:column;min-width:0;min-height:0;height:100vh}
+.band{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:8px 18px;min-height:46px;font-size:14px;color:var(--ink-2)}
+.seg{display:inline-flex;border:1px solid var(--band-edge);border-radius:8px;overflow:hidden;background:var(--control-bg)}
+.seg button{border:0;background:none;padding:5px 12px;font-size:14px}
+.seg button[aria-pressed="true"]{background:var(--primary);color:var(--primary-fg)}
+.sheet{background:var(--sheet);margin-right:18px;border-radius:var(--sheet-radius);box-shadow:0 0 0 1px var(--band-edge),0 6px 18px -10px rgba(40,30,0,.35);
+  flex:1;display:flex;flex-direction:column;min-height:0}
+.sheet-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;padding:18px 28px 14px;border-bottom:1px solid var(--rule)}
+.sheet-head h1{margin:0;font-size:30px;line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--ink-2);font-size:15px;margin-top:3px}
+.headbal{text-align:right}
+.headbal b{display:block;font-size:30px;line-height:1.15}
+.headbal span{font-size:14px;color:var(--ink-2)}
+:root[data-look="checkbook"] .headbal b{font-size:40px;letter-spacing:-.02em}
+:root[data-look="checkbook"] .sheet-head h1{color:var(--primary)}
+
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 28px;border-bottom:1px solid var(--rule)}
+.control{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:6px 12px 6px 14px;border:1px solid var(--control-line);border-radius:8px;
+  background:var(--control-bg);font-size:16px}
+.control:hover{border-color:var(--ink-3)}
+.search{margin-left:auto;width:min(320px,100%);color:var(--ink-3);cursor:text}
+.search input{border:0;outline:0;font:inherit;width:100%;color:var(--ink);background:none}
+.search input::placeholder{color:var(--ink-3)}
+
+.table-wrap{flex:1;overflow:auto;min-height:0}
+table.register{width:100%;border-collapse:collapse;table-layout:fixed}
+.register abbr{text-decoration:none}
+.register td.clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.register th{position:sticky;top:0;z-index:1;background:var(--head-bg);font-size:13px;font-weight:600;color:var(--ink-2);text-align:left;
+  padding:10px 12px;border-bottom:1px solid var(--rule-strong);white-space:nowrap}
+:root[data-look="checkbook"] .register th{color:var(--primary);text-transform:uppercase;letter-spacing:.05em;border-bottom-width:2px}
+.register td{padding:0 12px;height:48px;border-bottom:1px solid var(--rule)}
+.register th:first-child,.register td:first-child{padding-left:28px}
+.register th:last-child,.register td:last-child{padding-right:28px}
+.register tbody tr:hover td{background:var(--row-hover)}
+.register tr[aria-selected="true"] td{background:var(--row-sel)}
+.register .hand td{color:var(--hand)}
+.register .xfer{color:var(--link)}
+.register .bal{font-weight:var(--bal-weight);font-size:var(--bal-size);background:var(--bal-bg);border-left:var(--bal-line)}
+.register th.bal{font-size:13px;font-weight:600;background:var(--bal-head-bg)}
+.register tbody tr:hover td.bal{background:var(--bal-bg)}
+:root[data-look="checkbook"] .register tbody tr:nth-child(even) td{background:#f7fbf8}
+:root[data-look="checkbook"] .register tbody tr:nth-child(even) td.bal{background:var(--bal-bg)}
+.register .neg{color:var(--neg)}
+.register .newrow td{color:var(--ink-3);font-style:italic}
+.col-clr{width:56px}
+.tick{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;border:1.5px solid var(--rule-strong);background:var(--sheet);color:#fff;padding:0}
+.tick:hover{border-color:var(--ink-2)}
+.tick[data-state="c"]{background:var(--cleared);border-color:var(--cleared)}
+.tick[data-state="R"]{background:var(--reconciled);border-color:var(--reconciled);cursor:default;font:700 13px/1 var(--label-font)}
+.tick .icon{width:16px;height:16px;stroke-width:3}
+
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;padding:12px 28px;border-top:1px solid var(--rule);background:var(--head-bg)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:7px 16px;border-radius:8px;border:1px solid var(--control-line);background:var(--control-bg);font-size:16px}
+.btn:hover{border-color:var(--ink-3)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg)}
+.btn.primary:hover{filter:brightness(1.15)}
+.toolbar .end{margin-left:auto}
+.sample{font-size:12px;color:var(--ink-3);align-self:center}
+
+.placeholder{flex:1;display:grid;place-content:center;gap:8px;text-align:center;color:var(--ink-2);padding:40px}
+.placeholder h2{margin:0;font-size:24px;color:var(--ink)}
+
+@media (prefers-reduced-motion:no-preference){
+  .side-item,.btn,.control,.tick{transition:background-color .15s ease-out,border-color .15s ease-out,filter .15s ease-out}
+}
+
+/* Sidebar rows never wrap: names truncate, amounts stay whole. */
+.side-item>span:first-child,.group-head>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-item>.num,.group-head>.num{flex:none}
+.acct{padding-left:40px;padding-right:18px}
+.acct[aria-current="true"]{padding-left:30px}
+:root[data-look="checkbook"] .acct[aria-current="true"]{padding-left:40px}
+:root[data-look="checkbook"] .group-head{letter-spacing:.05em}

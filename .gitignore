@@ -1,0 +1,12 @@
+/target/
+__pycache__/
+*.py[oc]
+.venv/
+/samples/
+*.qfx
+*.qif
+*.quickendata
+*.quicken
+*.qxf
+*.qmtf
+PRIVATE.md

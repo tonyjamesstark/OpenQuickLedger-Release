@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ledger — File Drawer</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--steel:#2f3b36;--steel-2:#3a4842;--steel-line:#4a5a53;--manila:#ecdba9;--manila-edge:#d6c184;--paper:#fff;--ink:#1b1f1d;--ink-2:#55605b;--rule:#dfe3e0;--bank:#3f9a63;--card:#4a7fc9;--prop:#a06a9a;--stamp:#c2362b;--neg:#b3261e}
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;overflow:hidden;font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--steel);display:grid;grid-template-columns:310px 1fr}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.label{font-family:"Barlow Semi Condensed",sans-serif;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+aside{color:#e9eeeb;padding:18px 0 0;display:flex;flex-direction:column}
+.app{padding:0 22px 16px;font-size:15px;color:#aab8b1}
+.nav a{display:flex;justify-content:space-between;padding:9px 22px;color:#e9eeeb;text-decoration:none;font-size:17px}
+.group{margin-top:14px}
+.group h3{display:flex;justify-content:space-between;align-items:center;padding:6px 22px;font-size:15px;color:#c9d4cf}
+.group h3 .tab{display:inline-block;width:14px;height:18px;border-radius:3px 3px 0 0;margin-right:10px;vertical-align:-3px}
+.acct{display:flex;justify-content:space-between;padding:9px 22px 9px 46px;font-size:17px}
+.acct.sel{background:var(--manila);color:var(--ink);margin-right:-1px;border-radius:6px 0 0 6px;margin-left:10px;padding-left:36px;font-weight:600}
+.acct .neg,.neg{color:#ffb4a8}
+.acct.sel .neg{color:var(--neg)}
+.worth{margin-top:auto;border-top:1px solid var(--steel-line);padding:16px 22px;display:flex;justify-content:space-between;font-size:18px}
+main{background:var(--manila);padding:14px 18px 0 0;display:flex;flex-direction:column}
+.folder{background:var(--paper);border-radius:0 8px 0 0;flex:1;display:flex;flex-direction:column;box-shadow:0 0 0 1px var(--manila-edge)}
+.head{display:flex;align-items:flex-end;justify-content:space-between;padding:18px 28px 14px;border-bottom:1px solid var(--rule)}
+.head h1{font-size:30px;font-weight:700;letter-spacing:-.01em}
+.head .sub{color:var(--ink-2);font-size:15px;margin-top:2px}
+.bal{text-align:right}.bal b{font-size:30px}.bal div{font-size:14px;color:var(--ink-2)}
+.filters{display:flex;gap:10px;padding:12px 28px;border-bottom:1px solid var(--rule);align-items:center}
+.filters button,.filters .search{font:inherit;font-size:16px;border:1px solid #c8cfcb;background:#fff;border-radius:7px;padding:7px 14px;color:var(--ink)}
+.filters .search{margin-left:auto;width:280px;color:#8a938f}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;color:var(--ink-2);text-align:left;padding:10px 12px;border-bottom:1px solid #b9c2bd;background:#f7f8f7}
+td{padding:11px 12px;border-bottom:1px solid var(--rule)}
+td:first-child,th:first-child{padding-left:28px}td:last-child,th:last-child{padding-right:28px}
+tr.sel td{background:#fbf4df}
+.clr{width:44px;text-align:center}
+.tick{display:inline-grid;place-items:center;width:24px;height:24px;border:1.5px solid #9aa5a0;border-radius:5px;font-size:13px;font-weight:700;color:#fff}
+.tick.c{background:var(--bank);border-color:var(--bank)}.tick.R{background:var(--ink);border-color:var(--ink)}
+.xfer{color:var(--card)}
+.newrow td{color:#9aa39f;font-style:italic}
+.bar{margin-top:auto;display:flex;gap:10px;padding:12px 28px;border-top:1px solid var(--rule);background:#f7f8f7}
+.bar button{font:inherit;font-size:16px;padding:8px 16px;border-radius:7px;border:1px solid #c8cfcb;background:#fff}
+.bar .primary{background:var(--steel);color:#fff;border-color:var(--steel)}
+.bills{position:absolute;right:46px;top:300px;display:none}
+.sample{position:absolute;right:28px;bottom:70px;font-size:12px;color:#9aa39f}
+.stamp{position:absolute;left:1150px;top:597px;transform:rotate(-8deg);border:3px solid var(--stamp);color:var(--stamp);padding:2px 12px;border-radius:6px;font-family:"Barlow Semi Condensed";font-weight:700;font-size:22px;letter-spacing:.12em;opacity:.9}
+</style></head><body>
+<aside>
+  <div class="app label">Ledger</div>
+  <nav class="nav"><a href="#">All Transactions</a><a href="#">Bills &amp; Income <span class="num" style="color:#f3c76b">2 due</span></a><a href="#">Reports</a></nav>
+  <div class="group"><h3 class="label"><span><span class="tab" style="background:var(--bank)"></span>Banking</span><span class="num">22,612.56</span></h3>
+    <div class="acct sel"><span>BofA Checking</span><span class="num">4,212.56</span></div>
+    <div class="acct"><span>BofA Savings</span><span class="num">18,400.00</span></div></div>
+  <div class="group"><h3 class="label"><span><span class="tab" style="background:var(--card)"></span>Credit Cards</span><span class="num neg">−1,596.73</span></h3>
+    <div class="acct"><span>BofA Visa</span><span class="num neg">−1,284.33</span></div>
+    <div class="acct"><span>Costco Citi Visa</span><span class="num neg">−312.40</span></div></div>
+  <div class="group"><h3 class="label"><span><span class="tab" style="background:var(--prop)"></span>Property &amp; Debt</span><span class="num">323,049.88</span></h3>
+    <div class="acct"><span>House</span><span class="num">410,000.00</span></div>
+    <div class="acct"><span>Mortgage</span><span class="num neg">−86,950.12</span></div></div>
+  <div class="worth"><span>Net worth</span><b class="num">344,065.71</b></div>
+</aside>
+<main><section class="folder">
+  <div class="head"><div><h1>BofA Checking</h1><div class="sub">Banking · last import Dec 10 from a BofA download</div></div>
+    <div class="bal"><b class="num">$4,212.56</b><div>Balance today · cleared $5,910.43</div></div></div>
+  <div class="filters"><button>December 2026 ▾</button><button>All transactions ▾</button><button>Any status ▾</button><span class="search">Search payee, category, amount</span></div>
+  <table>
+    <thead><tr><th class="clr">Clr</th><th style="width:110px">Date</th><th style="width:96px">Check #</th><th>Payee</th><th>Category</th><th class="num" style="width:130px">Payment</th><th class="num" style="width:130px">Deposit</th><th class="num" style="width:150px">Balance</th></tr></thead>
+    <tbody>
+      <tr><td class="clr"><span class="tick R">R</span></td><td>Dec 1</td><td></td><td>Social Security</td><td>Income: Social Security</td><td></td><td class="num">2,840.00</td><td class="num">5,575.81</td></tr>
+      <tr><td class="clr"><span class="tick R">R</span></td><td>Dec 1</td><td></td><td>Pension Fund</td><td>Income: Pension</td><td></td><td class="num">1,915.22</td><td class="num">7,491.03</td></tr>
+      <tr><td class="clr"><span class="tick c">✓</span></td><td>Dec 2</td><td>1043</td><td>St. Mark's Church</td><td>Gifts: Charity</td><td class="num">150.00</td><td></td><td class="num">7,341.03</td></tr>
+      <tr><td class="clr"><span class="tick c">✓</span></td><td>Dec 3</td><td></td><td>City Power &amp; Light</td><td>Utilities: Electric</td><td class="num">128.47</td><td></td><td class="num">7,212.56</td></tr>
+      <tr><td class="clr"><span class="tick c">✓</span></td><td>Dec 4</td><td></td><td>Kroger</td><td>Groceries</td><td class="num">96.18</td><td></td><td class="num">7,116.38</td></tr>
+      <tr><td class="clr"><span class="tick c">✓</span></td><td>Dec 5</td><td></td><td>Payment to BofA Visa</td><td class="xfer">Transfer: BofA Visa</td><td class="num">1,102.65</td><td></td><td class="num">6,013.73</td></tr>
+      <tr><td class="clr"><span class="tick c">✓</span></td><td>Dec 7</td><td></td><td>Family Medical Group</td><td>Medical</td><td class="num">45.00</td><td></td><td class="num">5,968.73</td></tr>
+      <tr><td class="clr"><span class="tick c">✓</span></td><td>Dec 8</td><td></td><td>Chevron</td><td>Auto: Fuel</td><td class="num">58.30</td><td></td><td class="num">5,910.43</td></tr>
+      <tr class="sel"><td class="clr"><span class="tick"></span></td><td>Dec 9</td><td></td><td>Mr. Cooper Mortgage</td><td>Split (3)</td><td class="num">1,612.88</td><td></td><td class="num">4,297.55</td></tr>
+      <tr><td class="clr"><span class="tick"></span></td><td>Dec 10</td><td></td><td>AT&amp;T</td><td>Utilities: Phone</td><td class="num">84.99</td><td></td><td class="num"><b>4,212.56</b></td></tr>
+      <tr class="newrow"><td class="clr"></td><td>Dec 10</td><td></td><td>New transaction…</td><td></td><td></td><td></td><td></td></tr>
+    </tbody></table>
+  <div class="stamp">PAID DEC 9</div>
+  <div class="sample">Sample data</div>
+  <div class="bar"><button class="primary">+ New</button><button>Split</button><button>Delete</button><button>Schedule</button><button style="margin-left:auto">Reconcile…</button><button>Import file…</button></div>
+</section></main>
+</body></html>

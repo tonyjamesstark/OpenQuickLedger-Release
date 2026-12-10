@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-look="drawer">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenQuickLedger</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<aside class="sidebar" aria-label="Accounts">
+  <div class="appname label">OpenQuickLedger</div>
+  <nav aria-label="Sections">
+    <button class="side-item" data-view="all">All Transactions</button>
+    <button class="side-item" data-view="bills">Bills &amp; Income <span class="due" id="due-count"></span></button>
+    <button class="side-item" data-view="reports">Reports</button>
+  </nav>
+  <div class="accounts" id="accounts"></div>
+  <div class="worth"><span>Net worth</span><b class="num" id="networth"></b></div>
+</aside>
+
+<main>
+  <div class="band" aria-label="View options">
+    <span id="look-label">Look</span>
+    <div class="seg" role="group" aria-labelledby="look-label">
+      <button data-look="drawer" aria-pressed="true">File Drawer</button>
+      <button data-look="checkbook" aria-pressed="false">Checkbook</button>
+    </div>
+  </div>
+  <section class="sheet" id="sheet" aria-live="polite"></section>
+</main>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

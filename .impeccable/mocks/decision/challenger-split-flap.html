@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ledger — Departure Board</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--board:#16181a;--flap:#22262a;--flap-line:#0c0d0e;--chalk:#f4f1ea;--amber:#f2a516;--red:#e0574b;--ground:#f3f2ee;--paper:#fff;--ink:#1a1c1e;--ink-2:#5b6066;--rule:#e2e1dc;--neg:#b3261e;--sel:#1f5fbf}
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;overflow:hidden;font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--ground);display:grid;grid-template-columns:290px 1fr}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+aside{background:#e9e8e3;border-right:1px solid #d3d1ca;padding:20px 0;display:flex;flex-direction:column}
+.app{padding:0 22px 12px;font:700 22px "Barlow Condensed";letter-spacing:.08em;text-transform:uppercase}
+.nav div{padding:8px 22px}
+h3{padding:14px 22px 4px;font:600 15px "Barlow Condensed";letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);display:flex;justify-content:space-between}
+.acct{display:flex;justify-content:space-between;padding:8px 22px 8px 30px}
+.acct.sel{background:var(--sel);color:#fff;border-radius:7px;margin:0 10px;padding:8px 12px 8px 20px;font-weight:600}
+.neg{color:var(--neg)}.acct.sel .neg{color:#fff}
+.worth{margin-top:auto;padding:16px 22px;border-top:1px solid #d3d1ca;display:flex;justify-content:space-between;font-size:18px}
+main{padding:18px 24px 0;display:flex;flex-direction:column;gap:14px}
+.board{background:var(--board);border-radius:10px;padding:14px 18px 16px;color:var(--chalk)}
+.board h2{display:flex;justify-content:space-between;font:600 17px "Barlow Condensed";letter-spacing:.14em;text-transform:uppercase;color:#a9adb1;margin-bottom:8px}
+.row{display:grid;grid-template-columns:110px 1fr 160px 170px;gap:10px;align-items:center;padding:5px 0;border-top:1px solid #2c3034}
+.cells{display:flex;gap:2px}
+.f{font:600 25px/1 "Barlow Condensed";text-transform:uppercase;letter-spacing:.04em;background:var(--flap);padding:7px 8px 6px;border-radius:3px;box-shadow:inset 0 -13px 0 0 #1d2124,inset 0 -14px 0 0 var(--flap-line)}
+.amt{text-align:right}
+.st{font:700 18px "Barlow Condensed";letter-spacing:.12em;text-transform:uppercase;text-align:right}
+.late .f{color:var(--amber)}.late .st{color:var(--amber)}
+.paid .f{color:#7d848a}.paid .st{color:#8fd19e}
+.sheet{background:var(--paper);border:1px solid var(--rule);border-radius:10px 10px 0 0;flex:1;display:flex;flex-direction:column;overflow:hidden}
+.head{display:flex;justify-content:space-between;align-items:flex-end;padding:14px 22px 10px;border-bottom:1px solid var(--rule)}
+.head h1{font-size:26px}.head b{font-size:26px}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;color:var(--ink-2);text-align:left;padding:8px 12px;border-bottom:1px solid #c9c8c2}
+td{padding:9px 12px;border-bottom:1px solid var(--rule)}
+td:first-child,th:first-child{padding-left:22px}td:last-child,th:last-child{padding-right:22px}
+.clr{width:44px;text-align:center;font-weight:700;color:#3d8b57}
+.bar{display:flex;gap:10px;padding:10px 22px;border-top:1px solid var(--rule);margin-top:auto;background:#fafaf8}
+.bar span{border:1px solid #cfcec8;border-radius:7px;padding:6px 14px;font-size:16px;background:#fff}
+.sample{position:absolute;right:42px;bottom:62px;font-size:12px;color:#9a9da1}
+</style></head><body>
+<aside>
+  <div class="app">Ledger</div>
+  <div class="nav"><div>All Transactions</div><div><b>Bills &amp; Income</b></div><div>Reports</div></div>
+  <h3><span>Banking</span><span class="num">22,612.56</span></h3>
+  <div class="acct sel"><span>BofA Checking</span><span class="num">4,212.56</span></div>
+  <div class="acct"><span>BofA Savings</span><span class="num">18,400.00</span></div>
+  <h3><span>Credit Cards</span><span class="num neg">−1,596.73</span></h3>
+  <div class="acct"><span>BofA Visa</span><span class="num neg">−1,284.33</span></div>
+  <div class="acct"><span>Costco Citi Visa</span><span class="num neg">−312.40</span></div>
+  <h3><span>Property &amp; Debt</span><span class="num">323,049.88</span></h3>
+  <div class="acct"><span>House</span><span class="num">410,000.00</span></div>
+  <div class="acct"><span>Mortgage</span><span class="num neg">−86,950.12</span></div>
+  <div class="worth"><span>Net worth</span><b class="num">344,065.71</b></div>
+</aside>
+<main>
+  <section class="board">
+    <h2><span>Bills due · next 14 days</span><span>Today Thu Dec 10</span></h2>
+    <div class="row late"><div class="cells"><span class="f">DEC</span><span class="f">08</span></div><div class="cells"><span class="f">GARDENER · LUIS</span></div><div class="amt cells" style="justify-content:flex-end"><span class="f">120.00</span></div><div class="st">2 days late</div></div>
+    <div class="row paid"><div class="cells"><span class="f">DEC</span><span class="f">09</span></div><div class="cells"><span class="f">MR. COOPER MORTGAGE</span></div><div class="amt cells" style="justify-content:flex-end"><span class="f">1,612.88</span></div><div class="st">Paid</div></div>
+    <div class="row"><div class="cells"><span class="f">DEC</span><span class="f">12</span></div><div class="cells"><span class="f">LADWP WATER</span></div><div class="amt cells" style="justify-content:flex-end"><span class="f">62.10</span></div><div class="st">In 2 days</div></div>
+    <div class="row"><div class="cells"><span class="f">DEC</span><span class="f">15</span></div><div class="cells"><span class="f">BOFA VISA PAYMENT</span></div><div class="amt cells" style="justify-content:flex-end"><span class="f">1,284.33</span></div><div class="st">In 5 days</div></div>
+    <div class="row"><div class="cells"><span class="f">DEC</span><span class="f">20</span></div><div class="cells"><span class="f">STATE FARM AUTO</span></div><div class="amt cells" style="justify-content:flex-end"><span class="f">412.00</span></div><div class="st">In 10 days</div></div>
+  </section>
+  <section class="sheet">
+    <div class="head"><h1>BofA Checking</h1><div><span style="color:var(--ink-2);font-size:14px">Balance today&nbsp;</span><b class="num">$4,212.56</b></div></div>
+    <table>
+      <thead><tr><th class="clr">Clr</th><th style="width:100px">Date</th><th>Payee</th><th>Category</th><th class="num" style="width:120px">Payment</th><th class="num" style="width:120px">Deposit</th><th class="num" style="width:140px">Balance</th></tr></thead>
+      <tbody>
+        <tr><td class="clr">c</td><td>Dec 5</td><td>Payment to BofA Visa</td><td>Transfer: BofA Visa</td><td class="num">1,102.65</td><td></td><td class="num">6,013.73</td></tr>
+        <tr><td class="clr">c</td><td>Dec 7</td><td>Family Medical Group</td><td>Medical</td><td class="num">45.00</td><td></td><td class="num">5,968.73</td></tr>
+        <tr><td class="clr">c</td><td>Dec 8</td><td>Chevron</td><td>Auto: Fuel</td><td class="num">58.30</td><td></td><td class="num">5,910.43</td></tr>
+        <tr><td class="clr"></td><td>Dec 9</td><td>Mr. Cooper Mortgage</td><td>Split (3)</td><td class="num">1,612.88</td><td></td><td class="num">4,297.55</td></tr>
+        <tr><td class="clr"></td><td>Dec 10</td><td>AT&amp;T</td><td>Utilities: Phone</td><td class="num">84.99</td><td></td><td class="num"><b>4,212.56</b></td></tr>
+      </tbody></table>
+    <div class="bar"><span>+ New</span><span>Split</span><span style="margin-left:auto">Reconcile…</span><span>Import file…</span></div>
+  </section>
+  <div class="sample">Sample data</div>
+</main>
+</body></html>

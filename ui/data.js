@@ -1,0 +1,46 @@
+// Sample data only. Amounts in cents; negative = money out of the account.
+window.SAMPLE = {
+  today: "2026-12-10",
+  billsDue: 2,
+  groups: [
+    { id: "banking", name: "Banking", chip: "var(--bank)" },
+    { id: "cards", name: "Credit Cards", chip: "var(--card)" },
+    { id: "property", name: "Property & Debt", chip: "var(--prop)" },
+  ],
+  accounts: [
+    { id: "chk", group: "banking", name: "BofA Checking", kind: "bank", opening: 273581, note: "last import Dec 10 from a BofA download",
+      txns: [
+        ["2026-12-01", "", "Social Security", "Income: Social Security", 284000, "R"],
+        ["2026-12-01", "", "Pension Fund", "Income: Pension", 191522, "R"],
+        ["2026-12-02", "1043", "St. Mark's Church", "Gifts: Charity", -15000, "c", { hand: true }],
+        ["2026-12-03", "", "City Power & Light", "Utilities: Electric", -12847, "c"],
+        ["2026-12-04", "", "Kroger", "Groceries", -9618, "c"],
+        ["2026-12-05", "", "Payment to BofA Visa", "Transfer: BofA Visa", -110265, "c", { xfer: true, hand: true }],
+        ["2026-12-07", "", "Family Medical Group", "Medical", -4500, "c"],
+        ["2026-12-08", "", "Chevron", "Auto: Fuel", -5830, "c"],
+        ["2026-12-09", "", "Mr. Cooper Mortgage", "Split (3)", -161288, "", { hand: true }],
+        ["2026-12-10", "", "AT&T", "Utilities: Phone", -8499, ""],
+      ] },
+    { id: "sav", group: "banking", name: "BofA Savings", kind: "bank", opening: 1839389, note: "last import Dec 1",
+      txns: [["2026-11-30", "", "Interest paid", "Income: Interest", 611, "R"]] },
+    { id: "visa", group: "cards", name: "BofA Visa", kind: "card", opening: -158446, note: "statement closes Dec 18",
+      txns: [
+        ["2026-11-28", "", "Southwest Airlines", "Travel", -41200, "R"],
+        ["2026-12-01", "", "Amazon", "Household", -6420, "c"],
+        ["2026-12-02", "", "Trader Joe's", "Groceries", -8215, "c"],
+        ["2026-12-04", "", "CVS Pharmacy", "Medical", -2348, "c"],
+        ["2026-12-05", "", "Payment from BofA Checking", "Transfer: BofA Checking", 110265, "c", { xfer: true }],
+        ["2026-12-06", "", "Olive Garden", "Dining", -5840, "c"],
+        ["2026-12-07", "", "Netflix", "Entertainment", -1549, ""],
+        ["2026-12-09", "", "The Home Depot", "Home Repair", -14680, ""],
+      ] },
+    { id: "citi", group: "cards", name: "Costco Citi Visa", kind: "card", opening: 0, note: "statement closes Dec 22",
+      txns: [
+        ["2026-12-03", "", "Costco", "Groceries", -28741, "c"],
+        ["2026-12-03", "", "Costco Gas", "Auto: Fuel", -2499, ""],
+      ] },
+    { id: "house", group: "property", name: "House", kind: "asset", opening: 41000000, note: "value entered by hand", txns: [] },
+    { id: "mort", group: "property", name: "Mortgage", kind: "debt", opening: -8740935, note: "Mr. Cooper",
+      txns: [["2026-12-09", "", "Mr. Cooper Mortgage", "Transfer: BofA Checking", 45923, "", { xfer: true }]] },
+  ],
+};
