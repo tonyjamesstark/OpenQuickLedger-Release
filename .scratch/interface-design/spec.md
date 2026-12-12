@@ -27,9 +27,9 @@ Product truth is in `PRODUCT.md`; layout research is in `docs/research/03-featur
 7. As the user, I want to split one payment across several categories, so that my mortgage payment can show principal, interest and escrow.
 8. As the user, I want to move money between my accounts by choosing the other account as the category, so that a card payment shows in both registers.
 9. As the user, I want to filter the register by date range, status and a search box, so that I can find a transaction.
-10. As the user, I want Quicken's keyboard shortcuts (t for today, + and - for the date, Cmd-N, Cmd-L to reconcile), so that my habits still work.
+10. As the user, I want Quicken 2017's keyboard shortcuts (the date keys t, +, -, ., ,, w, k, m, h, y, r; Cmd-N, Cmd-E, Opt-Cmd-S, Opt-Cmd-N, Cmd-R), so that my habits still work. (Cmd-L to reconcile is our addition; 2017 has no reconcile shortcut. See `docs/research/05-quicken-2017-app.md` §4.)
 11. As the user, I want large text and big click targets on both my laptop and my big monitor, so that I can read and click without straining.
-12. As the user, I want a Bills & Income list of what is due soon, with late ones flagged, so that I don't miss a payment.
+12. As the user, I want a Bills list of what is due soon, with late ones flagged, so that I don't miss a payment.
 13. As the user, I want to enter a bill when I pay it, changing the amount if it differs, so that the register stays right.
 14. As the user, I want to skip a bill this month, so that a one-off change doesn't break the schedule.
 15. As the user, I want to set up a new repeating bill or income, so that Social Security, pension and utility bills appear on their own.
@@ -69,4 +69,4 @@ Check printing, bill pay, investments, budgets, mobile, onboarding/first-run wiz
 
 ## Further Notes
 
-Many layout details in the research are from current Quicken Classic help pages or memory, not 2017 itself. The user's screenshots override them.
+Many layout details in 03 are from current Quicken Classic help pages or memory. `docs/research/05-quicken-2017-app.md` is read from the 2017 app itself and overrides 03. The user's screenshots override both, because he can customise columns.

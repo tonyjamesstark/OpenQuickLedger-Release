@@ -1,0 +1,71 @@
+# Universal (Apple Silicon + Intel) Mac build, gated by tools/check_mac_app.py (ADR 0001),
+# then launched on both kinds of Mac. The .dmg and zipped .app are kept as the run's artifact.
+name: Mac build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust targets for both kinds of Mac
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Checker tests
+        run: python3 -m unittest discover -s tools
+
+      - name: Build universal app
+        run: npx --yes @tauri-apps/cli@^2 build --target universal-apple-darwin --bundles app,dmg
+        working-directory: src-tauri
+
+      - name: Check the app runs natively on Apple Silicon and Intel, macOS 26 and later
+        run: python3 tools/check_mac_app.py src-tauri/target/universal-apple-darwin/release/bundle/macos/OpenQuickLedger.app
+
+      - name: Package
+        run: |
+          mkdir dist
+          ditto -c -k --keepParent src-tauri/target/universal-apple-darwin/release/bundle/macos/OpenQuickLedger.app dist/OpenQuickLedger.app.zip
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenQuickLedger-mac
+          path: dist/
+          if-no-files-found: error
+
+  launch:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-26-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: OpenQuickLedger-mac
+
+      - name: Launch natively and stay up
+        run: |
+          ditto -x -k OpenQuickLedger.app.zip .
+          exe="OpenQuickLedger.app/Contents/MacOS/$(defaults read "$PWD/OpenQuickLedger.app/Contents/Info" CFBundleExecutable)"
+          sw_vers
+          arch -${{ matrix.arch }} "$exe" > app.log 2>&1 &
+          pid=$!
+          sleep 15
+          if ! kill -0 "$pid"; then cat app.log; echo "OpenQuickLedger exited on ${{ matrix.arch }}"; exit 1; fi
+          echo "Running natively on ${{ matrix.arch }} (pid $pid)"
+          kill "$pid"

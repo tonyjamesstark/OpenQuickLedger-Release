@@ -1,0 +1,1021 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T15:06:37+00:00",
+  "title": "Design System: OpenQuickLedger",
+  "extensions": {
+    "colorMeta": {
+      "steel-shell": {
+        "role": "primary",
+        "displayName": "Drawer Steel",
+        "canonical": "#2f3b36",
+        "look": "drawer",
+        "tonalRamp": [
+          "#080c0a",
+          "#202724",
+          "#3b4540",
+          "#58645f",
+          "#798680",
+          "#9da8a3",
+          "#c2ccc8",
+          "#e9f0ed"
+        ]
+      },
+      "shell-text": {
+        "role": "neutral",
+        "displayName": "Shell Text",
+        "canonical": "#eef2ef",
+        "look": "drawer",
+        "tonalRamp": [
+          "#090c0a",
+          "#232624",
+          "#404341",
+          "#5f6260",
+          "#808381",
+          "#a2a6a3",
+          "#c6cac7",
+          "#ecf0ed"
+        ]
+      },
+      "shell-muted": {
+        "role": "neutral",
+        "displayName": "Shell Muted",
+        "canonical": "#b3c1ba",
+        "look": "drawer",
+        "tonalRamp": [
+          "#080c0a",
+          "#202724",
+          "#3b4540",
+          "#59645f",
+          "#798680",
+          "#9da8a3",
+          "#c3ccc7",
+          "#eaf0ed"
+        ]
+      },
+      "shell-line": {
+        "role": "neutral",
+        "displayName": "Shell Line",
+        "canonical": "#46554e",
+        "look": "drawer",
+        "tonalRamp": [
+          "#070d0a",
+          "#1f2723",
+          "#3a4540",
+          "#57655e",
+          "#77867f",
+          "#9ba9a2",
+          "#c1ccc7",
+          "#e9f1ed"
+        ]
+      },
+      "shell-hover": {
+        "role": "neutral",
+        "displayName": "Shell Hover",
+        "canonical": "#3a4842",
+        "look": "drawer",
+        "tonalRamp": [
+          "#080c0a",
+          "#1f2724",
+          "#3a4540",
+          "#57655f",
+          "#788680",
+          "#9ca9a3",
+          "#c1ccc7",
+          "#e9f1ed"
+        ]
+      },
+      "manila": {
+        "role": "secondary",
+        "displayName": "Manila",
+        "canonical": "#ecdba9",
+        "look": "drawer",
+        "tonalRamp": [
+          "#100a00",
+          "#2d2409",
+          "#4c411e",
+          "#6e6035",
+          "#908156",
+          "#b1a47f",
+          "#d3c9aa",
+          "#f6eed8"
+        ]
+      },
+      "manila-edge": {
+        "role": "secondary",
+        "displayName": "Manila Edge",
+        "canonical": "#d2bd7f",
+        "look": "drawer",
+        "tonalRamp": [
+          "#110a00",
+          "#2f2400",
+          "#4f4011",
+          "#725f27",
+          "#948149",
+          "#b4a474",
+          "#d6c9a2",
+          "#f8eed2"
+        ]
+      },
+      "sheet-white": {
+        "role": "neutral",
+        "displayName": "Sheet White",
+        "canonical": "#ffffff",
+        "look": "drawer",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#1b1f1d",
+        "look": "drawer",
+        "tonalRamp": [
+          "#090c0a",
+          "#222624",
+          "#3f4341",
+          "#5e6260",
+          "#7f8481",
+          "#a1a6a4",
+          "#c5cbc8",
+          "#eaf0ed"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Ink Secondary",
+        "canonical": "#4f5a55",
+        "look": "drawer",
+        "tonalRamp": [
+          "#080c0a",
+          "#202724",
+          "#3c4440",
+          "#5a645f",
+          "#7a8580",
+          "#9ea8a3",
+          "#c3cbc8",
+          "#eaf0ed"
+        ]
+      },
+      "ink-tertiary": {
+        "role": "neutral",
+        "displayName": "Ink Tertiary",
+        "canonical": "#5f6a65",
+        "look": "drawer",
+        "tonalRamp": [
+          "#080c0a",
+          "#212724",
+          "#3c4440",
+          "#5a645f",
+          "#7b8580",
+          "#9ea8a3",
+          "#c3cbc8",
+          "#eaf0ed"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#e1e5e2",
+        "look": "drawer",
+        "tonalRamp": [
+          "#090c0a",
+          "#232624",
+          "#404340",
+          "#5f6260",
+          "#808381",
+          "#a2a6a3",
+          "#c6cac7",
+          "#ecf0ed"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Rule Strong",
+        "canonical": "#b6bfba",
+        "look": "drawer",
+        "tonalRamp": [
+          "#090c0a",
+          "#222624",
+          "#3e4440",
+          "#5c635f",
+          "#7d8580",
+          "#a0a7a3",
+          "#c5cbc7",
+          "#ebf0ed"
+        ]
+      },
+      "head-grey": {
+        "role": "neutral",
+        "displayName": "Head Grey",
+        "canonical": "#f6f7f6",
+        "look": "drawer",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242524",
+          "#414241",
+          "#616161",
+          "#828282",
+          "#a4a5a4",
+          "#c8c9c8",
+          "#eeefee"
+        ]
+      },
+      "row-hover": {
+        "role": "neutral",
+        "displayName": "Row Hover",
+        "canonical": "#f7f9f8",
+        "look": "drawer",
+        "tonalRamp": [
+          "#0a0b0b",
+          "#242525",
+          "#414242",
+          "#606261",
+          "#818382",
+          "#a4a5a4",
+          "#c8cac9",
+          "#edefee"
+        ]
+      },
+      "row-selected": {
+        "role": "neutral",
+        "displayName": "Row Selected",
+        "canonical": "#fbf3dc",
+        "look": "drawer",
+        "tonalRamp": [
+          "#0d0b05",
+          "#29251a",
+          "#474233",
+          "#67614e",
+          "#89826f",
+          "#aba594",
+          "#cec9bb",
+          "#f2eee4"
+        ]
+      },
+      "control-line": {
+        "role": "neutral",
+        "displayName": "Control Line",
+        "canonical": "#7d8883",
+        "look": "drawer",
+        "tonalRamp": [
+          "#090c0a",
+          "#212724",
+          "#3c4441",
+          "#5a645f",
+          "#7b8580",
+          "#9ea7a3",
+          "#c4cbc8",
+          "#eaf0ed"
+        ]
+      },
+      "tab-banking-green": {
+        "role": "tertiary",
+        "displayName": "Banking Tab Green",
+        "canonical": "#3f9a63",
+        "look": "drawer",
+        "tonalRamp": [
+          "#001102",
+          "#002f12",
+          "#005029",
+          "#1a7342",
+          "#439663",
+          "#73b789",
+          "#a2d9b2",
+          "#d3fade"
+        ]
+      },
+      "tab-cards-blue": {
+        "role": "tertiary",
+        "displayName": "Cards Tab Blue",
+        "canonical": "#4a7fc9",
+        "look": "drawer",
+        "tonalRamp": [
+          "#000a23",
+          "#06244c",
+          "#1a4177",
+          "#3161a3",
+          "#5283c9",
+          "#7ca7e4",
+          "#a7ccff",
+          "#d6f1ff"
+        ]
+      },
+      "tab-property-plum": {
+        "role": "tertiary",
+        "displayName": "Property Tab Plum",
+        "canonical": "#a06a9a",
+        "look": "drawer",
+        "tonalRamp": [
+          "#150414",
+          "#351933",
+          "#593255",
+          "#7e4e79",
+          "#a16e9b",
+          "#c194bb",
+          "#e1bbdc",
+          "#ffe4fc"
+        ]
+      },
+      "negative-red": {
+        "role": "neutral",
+        "displayName": "Negative Red",
+        "canonical": "#b3261e",
+        "look": "drawer",
+        "tonalRamp": [
+          "#240000",
+          "#4f0000",
+          "#7d100c",
+          "#ac2b22",
+          "#d45144",
+          "#f17f70",
+          "#ffac9e",
+          "#ffdbcf"
+        ]
+      },
+      "negative-on-shell": {
+        "role": "neutral",
+        "displayName": "Negative On Shell",
+        "canonical": "#ffb4a8",
+        "look": "drawer",
+        "tonalRamp": [
+          "#190403",
+          "#3d1914",
+          "#63322b",
+          "#8b4e45",
+          "#af6f65",
+          "#ce948b",
+          "#edbcb4",
+          "#ffe5df"
+        ]
+      },
+      "due-on-shell": {
+        "role": "neutral",
+        "displayName": "Due On Shell",
+        "canonical": "#f3c76b",
+        "look": "drawer",
+        "tonalRamp": [
+          "#160800",
+          "#362000",
+          "#5a3c00",
+          "#7f5a00",
+          "#a27c20",
+          "#c2a05b",
+          "#e1c68e",
+          "#ffecc5"
+        ]
+      },
+      "link-blue": {
+        "role": "neutral",
+        "displayName": "Link Blue",
+        "canonical": "#2f63ad",
+        "look": "drawer",
+        "tonalRamp": [
+          "#000924",
+          "#06234d",
+          "#1a4178",
+          "#3061a5",
+          "#5183cb",
+          "#7ba7e6",
+          "#a7cbff",
+          "#d6f1ff"
+        ]
+      },
+      "stamp-red": {
+        "role": "tertiary",
+        "displayName": "Stamp Red",
+        "canonical": "#c2362b",
+        "look": "drawer",
+        "tonalRamp": [
+          "#240000",
+          "#4f0000",
+          "#7d100b",
+          "#ac2b21",
+          "#d45144",
+          "#f17f70",
+          "#ffac9e",
+          "#ffdbcf"
+        ]
+      },
+      "cleared-green": {
+        "role": "neutral",
+        "displayName": "Cleared Green",
+        "canonical": "#2f8a55",
+        "look": "drawer",
+        "tonalRamp": [
+          "#001102",
+          "#002f12",
+          "#005029",
+          "#1c7343",
+          "#449663",
+          "#74b78a",
+          "#a2d8b3",
+          "#d3fade"
+        ]
+      },
+      "reconciled-black": {
+        "role": "neutral",
+        "displayName": "Reconciled Black",
+        "canonical": "#1b1f1d",
+        "look": "drawer",
+        "tonalRamp": [
+          "#090c0a",
+          "#222624",
+          "#3f4341",
+          "#5e6260",
+          "#7f8481",
+          "#a1a6a4",
+          "#c5cbc8",
+          "#eaf0ed"
+        ]
+      },
+      "focus-amber": {
+        "role": "neutral",
+        "displayName": "Focus Amber",
+        "canonical": "#a1650f",
+        "look": "drawer",
+        "tonalRamp": [
+          "#190500",
+          "#3c1c00",
+          "#623600",
+          "#895300",
+          "#ad742f",
+          "#cc9a62",
+          "#ebc094",
+          "#ffe9c8"
+        ]
+      },
+      "focus-on-shell": {
+        "role": "neutral",
+        "displayName": "Shell Focus Amber",
+        "canonical": "#e0a040",
+        "look": "drawer",
+        "tonalRamp": [
+          "#190500",
+          "#3d1c00",
+          "#623600",
+          "#8a5300",
+          "#ae7510",
+          "#cd9b54",
+          "#ebc18a",
+          "#ffe9c2"
+        ]
+      },
+      "download-blue": {
+        "role": "tertiary",
+        "displayName": "Download Blue",
+        "canonical": "#2f63ad",
+        "look": "drawer",
+        "tonalRamp": [
+          "#000924",
+          "#06234d",
+          "#1a4178",
+          "#3061a5",
+          "#5183cb",
+          "#7ba7e6",
+          "#a7cbff",
+          "#d6f1ff"
+        ]
+      },
+      "download-tint": {
+        "role": "neutral",
+        "displayName": "Download Tint",
+        "canonical": "#e6eefa",
+        "look": "drawer",
+        "tonalRamp": [
+          "#090b0f",
+          "#22252b",
+          "#3d424a",
+          "#5b626b",
+          "#7c838d",
+          "#9fa5ae",
+          "#c4c9d1",
+          "#ebeff4"
+        ]
+      },
+      "download-on-shell": {
+        "role": "neutral",
+        "displayName": "Download On Shell",
+        "canonical": "#8fb6f2",
+        "look": "drawer",
+        "tonalRamp": [
+          "#020a1d",
+          "#112543",
+          "#28426b",
+          "#416294",
+          "#6183b8",
+          "#88a7d6",
+          "#b1cbf2",
+          "#ddf0ff"
+        ]
+      },
+      "checkbook-safety-green": {
+        "role": "secondary",
+        "displayName": "Safety-Paper Green",
+        "canonical": "#e2eee4",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#090c09",
+          "#212722",
+          "#3d443e",
+          "#5b645c",
+          "#7b857d",
+          "#9fa8a0",
+          "#c4cbc5",
+          "#ebf0eb"
+        ]
+      },
+      "checkbook-ledger-green": {
+        "role": "primary",
+        "displayName": "Ledger Green",
+        "canonical": "#2d5a3d",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#020f05",
+          "#112b1b",
+          "#294b34",
+          "#426c50",
+          "#638e71",
+          "#8ab095",
+          "#b3d2bc",
+          "#dff5e5"
+        ]
+      },
+      "checkbook-ink": {
+        "role": "neutral",
+        "displayName": "Checkbook Ink",
+        "canonical": "#1d2420",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#090c0a",
+          "#222624",
+          "#3e4440",
+          "#5c635f",
+          "#7d8580",
+          "#a0a7a3",
+          "#c5cbc7",
+          "#ebf0ed"
+        ]
+      },
+      "checkbook-ink-secondary": {
+        "role": "neutral",
+        "displayName": "Checkbook Ink Secondary",
+        "canonical": "#4b5a51",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#070d09",
+          "#1f2722",
+          "#3a453e",
+          "#57655d",
+          "#78877e",
+          "#9ca9a1",
+          "#c1ccc5",
+          "#e9f1ec"
+        ]
+      },
+      "checkbook-ink-tertiary": {
+        "role": "neutral",
+        "displayName": "Checkbook Ink Tertiary",
+        "canonical": "#58665d",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#080c09",
+          "#1f2722",
+          "#3b453e",
+          "#58655d",
+          "#79867d",
+          "#9ca9a1",
+          "#c2ccc5",
+          "#e9f1ec"
+        ]
+      },
+      "checkbook-line": {
+        "role": "neutral",
+        "displayName": "Checkbook Line",
+        "canonical": "#a9c6b1",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#050e07",
+          "#1a291f",
+          "#34483a",
+          "#506857",
+          "#708a77",
+          "#95ac9b",
+          "#bccfc1",
+          "#e5f3e9"
+        ]
+      },
+      "checkbook-control-line": {
+        "role": "neutral",
+        "displayName": "Checkbook Control Line",
+        "canonical": "#5f8c6c",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#020f05",
+          "#122b1a",
+          "#294b34",
+          "#436c50",
+          "#648e70",
+          "#8bb095",
+          "#b4d2bc",
+          "#dff5e5"
+        ]
+      },
+      "checkbook-hover": {
+        "role": "neutral",
+        "displayName": "Checkbook Hover",
+        "canonical": "#d4e6d8",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#070d09",
+          "#1f2821",
+          "#3a453c",
+          "#57665a",
+          "#78877b",
+          "#9ca99f",
+          "#c1cdc4",
+          "#e9f1ea"
+        ]
+      },
+      "checkbook-rule": {
+        "role": "neutral",
+        "displayName": "Checkbook Rule",
+        "canonical": "#d3e3d7",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#080d09",
+          "#202722",
+          "#3b453d",
+          "#58655b",
+          "#79867c",
+          "#9da9a0",
+          "#c2ccc5",
+          "#e9f1eb"
+        ]
+      },
+      "checkbook-row-hover": {
+        "role": "neutral",
+        "displayName": "Checkbook Row Hover",
+        "canonical": "#f5faf6",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#090c0a",
+          "#222623",
+          "#3f4340",
+          "#5e625f",
+          "#7f8480",
+          "#a2a6a3",
+          "#c6cbc7",
+          "#ebf0ec"
+        ]
+      },
+      "checkbook-row-stripe": {
+        "role": "neutral",
+        "displayName": "Checkbook Row Stripe",
+        "canonical": "#f7fbf8",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#090c0a",
+          "#232624",
+          "#404341",
+          "#5f6260",
+          "#808381",
+          "#a2a6a3",
+          "#c6cac7",
+          "#ecf0ed"
+        ]
+      },
+      "checkbook-row-selected": {
+        "role": "neutral",
+        "displayName": "Checkbook Row Selected",
+        "canonical": "#fff6d6",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#0e0b03",
+          "#292515",
+          "#48422d",
+          "#696147",
+          "#8a8267",
+          "#aca58d",
+          "#cfc9b5",
+          "#f3efe0"
+        ]
+      },
+      "checkbook-balance-tint": {
+        "role": "neutral",
+        "displayName": "Checkbook Balance Tint",
+        "canonical": "#eef5f0",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#080c09",
+          "#212723",
+          "#3e4440",
+          "#5d635f",
+          "#7e8480",
+          "#a0a7a2",
+          "#c4cbc6",
+          "#eaf1ec"
+        ]
+      },
+      "checkbook-negative": {
+        "role": "neutral",
+        "displayName": "Checkbook Negative",
+        "canonical": "#b23a2e",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#220000",
+          "#4b0403",
+          "#771c15",
+          "#a5362b",
+          "#cc5a4c",
+          "#e98576",
+          "#ffb0a3",
+          "#ffddd3"
+        ]
+      },
+      "checkbook-due": {
+        "role": "neutral",
+        "displayName": "Checkbook Due",
+        "canonical": "#8a5a00",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#170700",
+          "#391e00",
+          "#5d3900",
+          "#83570a",
+          "#a77836",
+          "#c69d67",
+          "#e5c397",
+          "#ffeacb"
+        ]
+      },
+      "checkbook-ballpoint": {
+        "role": "tertiary",
+        "displayName": "Ballpoint Blue",
+        "canonical": "#25408f",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#020825",
+          "#11214f",
+          "#273d7b",
+          "#3f5ca8",
+          "#5f7fce",
+          "#85a3e9",
+          "#afc8ff",
+          "#dbeeff"
+        ]
+      },
+      "checkbook-download-tint": {
+        "role": "neutral",
+        "displayName": "Checkbook Download Tint",
+        "canonical": "#e4e9f6",
+        "look": "checkbook",
+        "tonalRamp": [
+          "#0a0b0f",
+          "#23252b",
+          "#3f424a",
+          "#5d616b",
+          "#7e828d",
+          "#a1a5af",
+          "#c6c9d1",
+          "#eceef4"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Reconcile Difference figure (46px)."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Sheet and gate titles, sheet balance (Checkbook balance 40px)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Dialog titles, placeholder heading, drop overlay."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base 17px: register cells, sidebar, form values."
+      },
+      "body-small": {
+        "displayName": "Body Small",
+        "purpose": "Sub-lines, hints, message line, buttons, controls."
+      },
+      "label": {
+        "displayName": "Folder Label",
+        "purpose": "Condensed caps: group heads, app name. Checkbook: system stack, 15px."
+      },
+      "column-head": {
+        "displayName": "Column Head",
+        "purpose": "Register column heads; caps green in Checkbook."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "Rubber stamp text only."
+      },
+      "recovery-key": {
+        "displayName": "Recovery Key",
+        "purpose": "The recovery key slip only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "sheet",
+        "value": "0 0 0 1px var(--band-edge), 0 6px 18px -10px rgba(40,30,0,.35)",
+        "purpose": "White sheet on the band."
+      },
+      {
+        "name": "dialog",
+        "value": "0 30px 70px -24px rgba(10,15,12,.55), 0 0 0 1px rgba(0,0,0,.08)",
+        "purpose": "Split and form dialogs; backdrop rgba(20,26,23,.45)."
+      },
+      {
+        "name": "gate-card",
+        "value": "0 0 0 1px var(--shell-line), 0 18px 40px -18px rgba(0,0,0,.45)",
+        "purpose": "Password and recovery cards on the shell."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-transition",
+        "value": "background-color .15s ease-out, border-color .15s ease-out, filter .15s ease-out",
+        "purpose": "Hover on sidebar items, buttons, controls, ticks; only under prefers-reduced-motion: no-preference."
+      },
+      {
+        "name": "stamp-land",
+        "value": ".34s cubic-bezier(.16,1,.3,1)",
+        "purpose": "One press when a stamp is made: scale 1.8 at -9deg to 0.93 at -5deg to 1. Absent under reduced motion; the stamp shows at rest."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1600px"
+      }
+    ],
+    "looks": [
+      {
+        "name": "drawer",
+        "selector": ":root, :root[data-look=\"drawer\"]",
+        "default": true,
+        "signature": "Manila tab joined to the sheet; folder-tab chips; condensed caps labels."
+      },
+      {
+        "name": "checkbook",
+        "selector": ":root[data-look=\"checkbook\"]",
+        "default": false,
+        "signature": "Balance column boldest (700, 1.1em, tint, 2px green rule); ballpoint-blue hand rows; zebra rows; caps green column heads; chips hidden."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Drawer-steel filled button; one per toolbar (+ New, Save, Open).",
+      "html": "<button class=\"ds-btn ds-btn-primary\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg>New</button>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:7px 16px;border-radius:8px;border:1px solid var(--control-line);background:var(--control-bg);color:var(--ink);font:16px -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Arial,sans-serif;cursor:pointer;transition:border-color .15s ease-out,filter .15s ease-out}.ds-btn:hover{border-color:var(--ink-3)}.ds-btn-primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg)}.ds-btn-primary:hover{filter:brightness(1.15)}"
+    },
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Outlined white button for every other action.",
+      "html": "<button class=\"ds-btn\">Reconcile…</button>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:7px 16px;border-radius:8px;border:1px solid var(--control-line);background:var(--control-bg);color:var(--ink);font:16px -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Arial,sans-serif;cursor:pointer;transition:border-color .15s ease-out,filter .15s ease-out}.ds-btn:hover{border-color:var(--ink-3)}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Underlined link-blue action that gains a border on hover (Edit… in bill rows).",
+      "html": "<button class=\"ds-btn ds-btn-quiet\">Edit…</button>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:7px 16px;border-radius:8px;border:1px solid var(--control-line);background:var(--control-bg);color:var(--ink);font:16px -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Arial,sans-serif;cursor:pointer;transition:border-color .15s ease-out,filter .15s ease-out}.ds-btn:hover{border-color:var(--ink-3)}.ds-btn-quiet{border-color:transparent;background:none;color:var(--link);text-decoration:underline;text-underline-offset:3px}.ds-btn-quiet:hover{border-color:var(--control-line)}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Text field in the edit row and dialogs; error sits directly beneath.",
+      "html": "<label class=\"ds-lbl\">Payment<input class=\"ds-field\" value=\"68.4O\" aria-invalid=\"true\"></label><p class=\"ds-err\">Type the payment as a number, for example 68.40.</p>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-lbl{display:grid;gap:6px;font:16px -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Arial,sans-serif;color:var(--ink-2)}.ds-field{min-height:38px;padding:7px 9px;border:1px solid var(--rule-strong);border-radius:6px;background:var(--sheet);font:17px -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Arial,sans-serif;color:var(--ink);text-align:right}.ds-field:focus-visible{outline:3px solid var(--focus);outline-offset:0}.ds-field[aria-invalid=true]{border-color:var(--neg);box-shadow:0 0 0 1px var(--neg)}.ds-err{margin:6px 0 0;font:600 15px -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Arial,sans-serif;color:var(--neg)}"
+    },
+    {
+      "name": "Sidebar",
+      "kind": "nav",
+      "refersTo": "sidebar-selected",
+      "description": "Steel drawer: caps group head with folder-tab chip, accounts, the selected one a manila tab joined to the band.",
+      "html": "<nav class=\"ds-side\"><div class=\"ds-gh\"><span><span class=\"ds-chip\"></span>Banking</span><span>22,612.56</span></div><button class=\"ds-item\" aria-current=\"true\"><span>Checking</span><span>4,212.56</span></button><button class=\"ds-item\"><span>Savings</span><span>18,400.00</span></button><button class=\"ds-item\"><span>Bills &amp; Income</span><span class=\"ds-due\">3 due</span></button></nav>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-side{--focus:var(--focus-on-shell);width:300px;padding:12px 0;background:var(--shell);color:var(--shell-fg);font:17px -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Arial,sans-serif}.ds-gh{display:flex;justify-content:space-between;padding:6px 18px 6px 22px;font:600 16px var(--label-font);text-transform:uppercase;letter-spacing:.07em;color:var(--shell-muted)}.ds-chip{display:inline-block;width:13px;height:17px;border-radius:3px 3px 0 0;margin-right:10px;vertical-align:-3px;background:var(--bank)}.ds-item{display:flex;justify-content:space-between;width:100%;min-height:42px;padding:8px 18px 8px 40px;border:0;background:none;color:inherit;font:inherit;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .15s ease-out}.ds-item:hover{background:var(--shell-hover)}.ds-item[aria-current=true]{background:var(--sel-bg);color:var(--sel-fg);font-weight:600;border-radius:7px 0 0 7px;margin-left:10px;width:calc(100% - 9px);padding-left:30px}.ds-due{color:var(--due-on-shell);font-weight:600}"
+    },
+    {
+      "name": "Cleared Tick",
+      "kind": "custom",
+      "refersTo": "tick-cleared",
+      "description": "32px register tick: blank, c (cleared green with check), R (reconciled black).",
+      "html": "<span class=\"ds-ticks\"><button class=\"ds-tick\" aria-label=\"Not cleared\"></button><button class=\"ds-tick ds-c\" aria-label=\"Cleared\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg></button><button class=\"ds-tick ds-r\" aria-label=\"Reconciled\">R</button></span>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-ticks{display:inline-flex;gap:12px}.ds-tick{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border-radius:6px;border:1.5px solid var(--control-line);background:var(--sheet);color:#fff;cursor:pointer;transition:background-color .15s ease-out,border-color .15s ease-out}.ds-tick:hover{border-color:var(--ink-2)}.ds-c{background:var(--cleared);border-color:var(--cleared)}.ds-r{background:var(--reconciled);border-color:var(--reconciled);font:700 15px/1 var(--label-font)}"
+    },
+    {
+      "name": "Rubber Stamp",
+      "kind": "custom",
+      "refersTo": "stamp",
+      "description": "Signature: red stamp for Paid, Received and Reconciled; lands with one press, instant under reduced motion.",
+      "html": "<span class=\"ds-stamp ds-land\" role=\"img\" aria-label=\"Paid Dec 6\">Paid Dec 6</span>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-stamp{display:inline-block;padding:3px 10px 2px;border:2.5px solid var(--stamp);border-radius:5px;color:var(--stamp);font:700 15px/1.15 var(--label-font);letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;transform:rotate(-5deg);opacity:.95;mix-blend-mode:multiply}@media (prefers-reduced-motion:no-preference){.ds-land{animation:ds-stamp-land .34s cubic-bezier(.16,1,.3,1) both}}@keyframes ds-stamp-land{0%{opacity:0;transform:rotate(-9deg) scale(1.8)}55%{opacity:1;transform:rotate(-5deg) scale(.93)}100%{opacity:.95;transform:rotate(-5deg) scale(1)}}"
+    },
+    {
+      "name": "Import Marks",
+      "kind": "chip",
+      "refersTo": "import-mark-new",
+      "description": "New chip and matched ring on transactions from a bank file, not yet reviewed.",
+      "html": "<span class=\"ds-marks\"><button class=\"ds-dl\">New</button><span class=\"ds-ring\" role=\"img\" aria-label=\"Matched\"></span></span>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-marks{display:inline-flex;align-items:center;gap:12px}.ds-dl{padding:3px 7px;border-radius:5px;border:1px solid var(--dl);background:var(--dl);color:#fff;font:600 15px/1.15 var(--label-font);text-transform:uppercase;letter-spacing:.05em;cursor:pointer}.ds-dl:hover{filter:brightness(1.12)}.ds-ring{display:inline-block;width:12px;height:12px;border:2.5px solid var(--dl);border-radius:50%}"
+    },
+    {
+      "name": "Message Line with Undo",
+      "kind": "custom",
+      "refersTo": "button-quiet",
+      "description": "One-sentence confirmation in the toolbar with a labelled Undo link.",
+      "html": "<div class=\"ds-tool\"><span class=\"ds-msg\" role=\"status\">Deleted “AT&amp;T”, 84.99. <button class=\"ds-link\" aria-label=\"Undo deleting “AT&amp;T”, 84.99\">Undo</button></span></div>",
+      "css": ":host{--shell:#2f3b36;--shell-fg:#eef2ef;--shell-muted:#b3c1ba;--shell-line:#46554e;--shell-hover:#3a4842;--band:#ecdba9;--band-edge:#d2bd7f;--sel-bg:#ecdba9;--sel-fg:#1b1f1d;--sheet:#fff;--ink:#1b1f1d;--ink-2:#4f5a55;--ink-3:#5f6a65;--rule:#e1e5e2;--rule-strong:#b6bfba;--head-bg:#f6f7f6;--control-line:#7d8883;--control-bg:#fff;--primary:#2f3b36;--primary-fg:#fff;--bank:#3f9a63;--neg:#b3261e;--due-on-shell:#f3c76b;--link:#2f63ad;--stamp:#c2362b;--cleared:#2f8a55;--reconciled:#1b1f1d;--focus:#a1650f;--focus-on-shell:#e0a040;--dl:#2f63ad;--dl-bg:#e6eefa;--label-font:\"Barlow Semi Condensed\",\"Arial Narrow\",sans-serif} :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px} .ds-tool{display:flex;padding:12px 28px;border-top:1px solid var(--rule);background:var(--head-bg)}.ds-msg{margin-left:auto;font:16px -apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Arial,sans-serif;color:var(--ink-2)}.ds-link{border:0;background:none;padding:4px 2px;font:inherit;color:var(--link);text-decoration:underline;text-underline-offset:3px;cursor:pointer}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Household File Drawer",
+    "overview": "Every account is a labelled folder in one steel drawer, and the work happens on clean white sheets pulled from it. The left column is the drawer: enamelled green-grey steel, accounts grouped under typed caps labels with a coloured folder-tab chip per group. The selected account is a manila tab that runs straight into a manila band, and the band holds a white sheet: account name and balance at the top, filters, a ruled register, a toolbar at the foot. Hairline rules on every row. Red rubber-stamp ink appears only when a bill is entered or a statement is reconciled.\n\nThe layout is Quicken 2017's, deliberately: sidebar of accounts, register columns, Bills & Income, a report list, Reconcile. The look is new. Density is that of a ledger read by older eyes: 17px text, 48px rows, 32px click targets, strong contrast, nothing animated except the stamp.\n\nA second look, **Checkbook**, uses the same components and layout with different tokens: a safety-paper green shell, green rules and caps column heads, the running Balance as the boldest column, and hand-entered rows in ballpoint blue. The user picks it with the Look switch in the manila band (top right of the main area); the choice sets `data-look` on the root element and is remembered between sessions. File Drawer is the default.",
+    "keyCharacteristics": [
+      "Two looks, one component set; a look is a token swap plus its own signature, never a different layout.",
+      "Steel sidebar, manila join, white sheet: three surfaces, one depth step each.",
+      "Hairline 1px rules on every register row; no zebra striping in File Drawer.",
+      "Condensed caps labels for group heads, import marks and the stamp; system text for everything read.",
+      "Red stamp ink is reserved for Paid, Received and Reconciled stamps.",
+      "Tabular lining figures for every amount, right-aligned.",
+      "Daytime desktop only: no dark mode, no mobile layout."
+    ],
+    "rules": [
+      {
+        "name": "The Stamp Ink Rule",
+        "body": "Stamp red appears only on the rubber stamp (Paid, Received, Reconciled). Errors and negatives use negative red, a different value; nothing else is red-orange.",
+        "section": "colors"
+      },
+      {
+        "name": "The Download Blue Rule",
+        "body": "Download blue means \"this came from the bank and you have not reviewed it\". Do not use it for decoration or for ordinary links in new places.",
+        "section": "colors"
+      },
+      {
+        "name": "The 3:1 Boundary Rule",
+        "body": "Anything the user clicks or ticks (buttons, selects, search, ticks, segmented choices) has a resting outline of at least 3:1 against its surface, and the focus ring is at least 3:1 against whatever it sits on. A ring that cannot reach it on one surface gets an on-surface value rather than a lighter rule.",
+        "section": "colors"
+      },
+      {
+        "name": "The Joined Tab Rule",
+        "body": "In File Drawer the selected sidebar item and the band are the same manila, and the item bleeds 1px past the sidebar edge, so selection reads as a folder pulled forward.",
+        "section": "colors"
+      },
+      {
+        "name": "The 17px Rule",
+        "body": "Body text is 17px. Sentence text is never below 16px and caps labels never below 15px.",
+        "section": "typography"
+      },
+      {
+        "name": "The Short Caps Rule",
+        "body": "Caps are for labels of one to four words (group heads, column heads in Checkbook, Bills section heads, marks, the stamp). Sentences are never in caps.",
+        "section": "typography"
+      },
+      {
+        "name": "The Paper Stack Rule",
+        "body": "Only whole sheets of paper cast shadows (the sheet, a dialog, a gate card). Rows, buttons and controls stay flat; state is shown with tint and border.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do put a new look's differences in tokens on `:root[data-look=\"...\"]`; components read only `var(--…)`.",
+      "Do keep amounts in tabular lining figures, right-aligned, in their own column.",
+      "Do use the message line plus a labelled Undo for every change.",
+      "Do place errors next to the field that caused them, with an example of what to type.",
+      "Do keep register rows at 48px with 1px rules, and click targets at 32px or more.",
+      "Do outline controls and ticks in control-line (3:1 or better), and switch the focus ring to focus-on-shell on the sidebar.",
+      "Do reserve the stamp for Paid, Received and Reconciled."
+    ],
+    "donts": [
+      "Don't use stamp red or the stamp's rotation for anything else.",
+      "Don't add confirm or \"are you sure\" dialogs.",
+      "Don't add a dark mode or a mobile layout; the app is used at a desk in daylight on a Mac.",
+      "Don't set sentence text below 16px or caps labels below 15px.",
+      "Don't give rows, buttons or controls shadows; only sheets of paper have one.",
+      "Don't change layout between looks."
+    ]
+  }
+}

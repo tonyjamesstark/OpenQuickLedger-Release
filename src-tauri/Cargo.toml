@@ -1,0 +1,18 @@
+[package]
+name = "openquickledger"
+version = "0.1.0"
+description = "Opens your Quicken 2017 for Mac files"
+license = "GPL-3.0-or-later"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

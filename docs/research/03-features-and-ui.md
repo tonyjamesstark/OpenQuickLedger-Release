@@ -1,5 +1,7 @@
 # Quicken 2017 for Mac: features and UI inventory
 
+> **2026-12-12:** the 2017 app bundle and its help book have since been read; see `05-quicken-2017-app.md`. It overrides the [M] items here. Corrections: reconcile has no ⌘L; the date keys also include `.` `,` `w` `k` `m` `h` `y` `r`; the checking register's default is one Amount column with Clr hidden; the reminder actions are Mark as paid / Skip Instance / Edit Series.
+
 Researched 2026-12-10. Confidence tags: [V] verified from a fetched source this session; [M] from memory of the product (not re-verified, check against screenshots or a running copy before treating as spec); [?] uncertain.
 
 Many official sources (quicken.com support, web.archive.org, thecollegeinvestor.com) returned 403 or were not fetched. Treat the [M] items as a hypothesis list. Best next step: get a copy of Quicken 2017 Mac (or the user's actual screens) and screenshot every view.

@@ -7,35 +7,56 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div id="gate"></div>
 <aside class="sidebar" aria-label="Accounts">
   <div class="appname label">OpenQuickLedger</div>
   <nav aria-label="Sections">
     <button class="side-item" data-view="all">All Transactions</button>
-    <button class="side-item" data-view="bills">Bills &amp; Income <span class="due" id="due-count"></span></button>
+    <button class="side-item" data-view="bills">Bills <span class="due" id="due-count"></span></button>
     <button class="side-item" data-view="reports">Reports</button>
   </nav>
   <div class="accounts" id="accounts"></div>
-  <div class="worth"><span>Net worth</span><b class="num" id="networth"></b></div>
+  <div class="worth"><span>Net Worth</span><b class="num" id="networth"></b></div>
 </aside>
 
 <main>
   <div class="band" aria-label="View options">
+    <span class="sample">Sample data</span>
     <span id="look-label">Look</span>
     <div class="seg" role="group" aria-labelledby="look-label">
       <button data-look="drawer" aria-pressed="true">File Drawer</button>
       <button data-look="checkbook" aria-pressed="false">Checkbook</button>
     </div>
+    <button class="band-btn" data-view="settings">Settings</button>
   </div>
   <section class="sheet" id="sheet" aria-live="polite"></section>
 </main>
+
+<dialog id="split-dlg" class="dlg" aria-labelledby="split-title"></dialog>
+<dialog id="form-dlg" class="dlg form" aria-labelledby="form-title"></dialog>
+<datalist id="payee-list"></datalist>
+<datalist id="cat-list"></datalist>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5l9 15.5H3z"/><path d="M12 10v4.5M12 17.6v.1"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 </svg>
+<input type="file" id="import-file" accept=".qfx,.ofx,.csv" hidden>
+<div class="drop-overlay" aria-hidden="true"><div><b>Drop the file to import it</b><span>A bank download: Quicken file (.qfx) or spreadsheet (.csv)</span></div></div>
+<div id="live" class="sr" aria-live="polite"></div>
 <script src="data.js"></script>
+<script src="history.js"></script>
+<script src="bills.js"></script>
+<script src="reconcile.js"></script>
+<script src="reports.js"></script>
+<script src="import.js"></script>
+<script src="settings.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

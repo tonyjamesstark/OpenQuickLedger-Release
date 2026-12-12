@@ -4,14 +4,16 @@ Goal: the user keeps the Quicken 2017 workflow and all of his history, at minima
 relearning, on a Mac that will keep getting macOS updates.
 
 Research, with sources and confidence tags: `docs/research/01-alternatives.md`,
-`02-data-format.md`, `03-features-and-ui.md`, `04-connectivity-and-stack.md`.
+`02-data-format.md`, `03-features-and-ui.md`, `04-connectivity-and-stack.md`, and
+`05-quicken-2017-app.md`, which is read from the Quicken 2017 app bundle itself and overrides 02 and 03
+where they differ.
 
 ## Decided (2026-12-10)
 
 - **Why now:** this is preparation for macOS 28 dropping Rosetta (expected autumn 2027).
   Quicken 2017 still serves him until then.
 - **No subscription**, so option B (Quicken Classic) is out.
-- **His use:** mostly Bills & Income, reports, and credit card reconciliation.
+- **His use:** mostly Bills (bill and income reminders), reports, and credit card reconciliation.
 - **Not needed:** check printing.
 - **Banks:** mostly Bank of America. BofA dropped Direct Connect in 2025-12, so data arrives as
   QFX/CSV files downloaded from its website.
@@ -21,7 +23,13 @@ Research, with sources and confidence tags: `docs/research/01-alternatives.md`,
 - **No Apple signing or notarization.** He clears Gatekeeper's "Open Anyway" once per
   install, with help.
 - **GPL is fine:** the project can be GPL-3, so GPL libraries such as `ofxtools` may ship.
-- **Builds** happen on the developer's Mac laptop when needed; no macOS CI.
+- **Builds:** GitHub Actions builds the universal Mac app on every push to `main`
+  (`.github/workflows/mac-build.yml`), checks it, and launches it on an Apple Silicon and an
+  Intel runner. The developer's Mac laptop can still build by hand. Linux builds the same app
+  for development (`cargo build` in `src-tauri/`).
+- **Native on every current Mac** (ADR 0001): one universal binary (Apple Silicon and Intel),
+  ad-hoc signed, minimum macOS 26 Tahoe (the last for Intel), never needing Rosetta. `tools/check_mac_app.py` gates each
+  build.
 
 ## 1. What actually broke
 
@@ -32,7 +40,7 @@ Research, with sources and confidence tags: `docs/research/01-alternatives.md`,
 - Apple keeps full Rosetta through macOS 27. With **macOS 28 (expected autumn 2027)** only a
   gaming subset remains, so Quicken 2017 stops launching then. That is the hard deadline.
 - The only product that opens the 2017 file directly is **Quicken Classic for Mac**
-  (subscription, about $50–100 a year). Nothing else reads `.quicken`. Quicken 2017 exports only
+  (subscription, about $50–100 a year). Nothing else reads its file (a `.quicken2017` bundle in 2017). Quicken 2017 exports only
   QMTF, QXF and CSV, with no QIF, and every route into another app loses data (investments
   especially).
 
@@ -48,7 +56,7 @@ It still works for him today; the work is to be ready before macOS 28.
 | D. GnuCash plus our converter | $0 | Most | Large (accounting UI) | Yes |
 | E. **Build our own Quicken-style app** | Our time | All (we control it) | Smallest, if we copy the layout | Yes |
 
-Every option except A and B needs the same first piece: a **reader for the 2017 `.quicken`
+Every option except A and B needs the same first piece: a **reader for the 2017 `.quicken2017`
 file**. No such reader exists in Rust, and no tool converts the Mac SQLite file directly. It is
 also a safety net, because it frees his data from Quicken whatever else we decide. So it is built
 first, and the build-or-buy decision waits until it works on his real file.
@@ -71,11 +79,14 @@ first, and the build-or-buy decision waits until it works on his real file.
 
 - [x] Why: preparing for the macOS 28 Rosetta removal; it still works today
 - [ ] Mac model, Intel or Apple Silicon, macOS version
-- [ ] Copy of his `.quicken` bundle, made with Quicken closed. If it has a password or
-      "encrypt when closed", remove it in Quicken first. The original is never touched.
+- [ ] Copy of his `.quicken2017` bundle, made with Quicken closed, or simply his newest
+      `.quicken2017backup` from the Automatic Backup folder (05 §1). If the file has a password,
+      remove it first (File > Set File Password… > Remove Password): 2017 encrypts passworded
+      files. The original is never touched.
 - [ ] Also an export from Quicken 2017 in QMTF and CSV, as a cross-check
 - [ ] Screenshots: sidebar plus register, a split, the reconcile window, the reports he uses,
-      Bills & Income
+      Bills. Most important: which register columns he has switched on (Clr? one Amount column, or
+      Payment/Deposit?), because Quicken's defaults differ from our prototype (05 §3).
 - [x] Paper checks: no. Banks: mostly BofA. Investments: probably not in Quicken.
       Subscription: no.
 - [ ] How BofA transactions get in today (typed, or QFX/CSV downloaded and imported)
@@ -86,7 +97,8 @@ first, and the build-or-buy decision waits until it works on his real file.
 
 Read-only, introspective, lossless (02 §5).
 
-- **Input:** a *copy* of `data` from the bundle. Check it is an unencrypted Core Data store
+- **Input:** a *copy* of `data` from the `.quicken2017` bundle. The schema is ModelBundle 22,
+  listed in `docs/research/quicken-2017-model.md`. Check it is an unencrypted Core Data store
   (`ZACCOUNT` exists in `sqlite_master`). Open it with `?mode=ro&immutable=1`.
 - **Raw staging layer:** load every table and column generically and keep `Z_PK`, `ZGUID`,
   `ZQUICKENID`, and the entity name from `Z_PRIMARYKEY`. Unknown columns go to an `extras` JSON
@@ -97,13 +109,16 @@ Read-only, introspective, lossless (02 §5).
   - splits sum to the transaction amount
   - transfer legs pair up
   - the account balance matches Quicken's register balance on a date the user reads off his screen
-  - reconcile ending balances hold
+  - the last reconcile's ending balance holds (`ZACCOUNT.ZRECONCILEINFO`; 2017 keeps no
+    older reconcile history)
   - share counts per security
 - **Exports:** our SQLite store; QIF for Moneydance and GnuCash; CSV per account.
 - **Tests:** synthetic Core Data fixtures built from the `quicken-mac-mcp` schema DDL, plus his
   real file, kept outside the repo in `/samples/` (gitignored).
-- **First task on his file:** run the probe checklist in 02 §7, because the 2017 schema has not
-  yet been verified (the references were captured from Quicken 9.x).
+- **First task on his file:** run the probe checklist in 02 §7. The 2017 table and column names
+  are now known from the app's own model (05 §2); the probe checks the values: status codes,
+  `ZRECONCILEINFO` and `ZRECURRENCEEND` blobs, `ZSCHEDULEENTRY.ZPATTERN` RRULE strings, and how
+  closed and hidden accounts are stored.
 
 ## 6. Phase 2+ (only if E is chosen): the app
 
@@ -119,8 +134,13 @@ Read-only, introspective, lossless (02 §5).
 - **Python:** development tooling: fixture generation, and `ofxtools` as an oracle for checking
   our OFX parser. The project is GPL-3, so GPL dependencies are allowed.
 - **Shipping:**
-  - Unsigned `.app` built on the developer's Mac laptop and installed by hand. He clears
-    "Open Anyway" once per install.
+  - A universal `.app` (`tauri build --target universal-apple-darwin`), ad-hoc signed rather
+    than Developer ID signed, built by GitHub Actions (or the developer's Mac laptop) and
+    installed by hand from the run's `OpenQuickLedger-mac` artifact. He clears
+    "Open Anyway" (System Settings > Privacy & Security) once per install.
+  - Every build passes `python3 tools/check_mac_app.py <app>` (arm64 and x86_64 in every
+    binary, arm64 signed, nothing newer than macOS 26), then a launch on an Apple Silicon and an Intel Mac (both in CI); on his Mac, Activity Monitor's
+    Kind shows "Apple". See `docs/adr/0001-native-universal-mac-build.md`.
   - No auto-updater at first; updates are rare and installed in person or over a remote
     session.
 - **Backups:** `VACUUM INTO` snapshots on quit and daily, kept next to the file and covered by
@@ -130,7 +150,7 @@ Read-only, introspective, lossless (02 §5).
 ```
 crates/
   core/            domain types, money, store (SQLite schema + migrations)
-  qmac-reader/     Phase 1 importer for .quicken (staging + mapping + validate)
+  qmac-reader/     Phase 1 importer for .quicken2017 (staging + mapping + validate)
   import/          QFX/OFX, QIF, CSV; dedupe by FITID, then by date+amount
   reports/         queries producing report tables; PDF via typst or webview print
   app/             Tauri shell + HTML/JS front end
@@ -143,17 +163,22 @@ tools/             Python dev scripts (fixtures, oracles)
     Retirement); Property & Debt
   - a balance per account and group, and net worth at the bottom
   - closed accounts read-only, hidden accounts filtered out
-- **Main sections:** Dashboard (later), Reports, Budget (later), Bills & Income.
+- **Main sections:** Dashboard (later), Reports, Budget (later), Bills.
 - **Register:**
-  - **Columns:** Status (blank/c/R), Date, Check #, Payee, Category, Memo, Payment, Deposit,
-    Balance. Tags is optional.
+  - **Columns:** Quicken 2017's checking default is Status, Date, Check #, Payee, Category,
+    Attachments, Amount (one signed column), Balance; Clr, Payment/Deposit (Charge/Payment on
+    cards), Memo/Notes, Tags and Transfer are optional. Match whatever his screenshots show
+    (05 §3).
   - **Bars:** a filter bar on top (date range, status, search) and a toolbar along the bottom
-    (New, Edit, Split, Delete, Schedule, Reconcile).
+    (New, Edit, Split, Delete, Schedule, Paid, Print, Reconcile, Columns, Settings).
   - **Editing:** a blank new row, inline editing, and payee autofill from his previous
     transaction with that payee.
-- **Keys** (03 §1, from Quicken's shortcut list):
-  - dates: `t` for today, `+`/`-` for a day forward or back, plus the week/month/year keys
-  - Cmd-N new transaction, Cmd-L reconcile, Opt-Cmd-S split, Cmd-J write check
+- **Keys** (05 §4, from the 2017 menus and help):
+  - dates: `t` today, `+`/`-` a day, `.`/`,` a week, `w`/`k` week start/end, `m`/`h` month
+    start/end, `y`/`r` year start/end
+  - Cmd-N new transaction, Opt-Cmd-N new scheduled, Cmd-E edit, Cmd-D duplicate, Cmd-R mark as
+    paid, Shift-Cmd-N add split, Opt-Cmd-S show splits, Delete deletes. Reconcile has no
+    shortcut in 2017; our Cmd-L is an extra.
 - **Downloads:** imported transactions go straight into the register, marked by a dot (new) or
   a pencil (matched), with Last Downloaded and Not Reviewed filters. There is no separate accept
   step, as in Quicken Mac.
@@ -172,7 +197,7 @@ tools/             Python dev scripts (fixtures, oracles)
     time, transaction list), with print, PDF and CSV. Adjust to the reports he actually uses.
   - backup and restore
 - **Emphasis**, as his main use:
-  - Bills & Income (upcoming list, Enter/Skip, amounts that vary)
+  - Bills (upcoming list, Mark as Paid/Skip, amounts that vary)
   - reports
   - credit card reconcile
 - **Should:** tags, attachments, a simple yearly budget, loans with a manual balance.
@@ -192,8 +217,9 @@ tools/             Python dev scripts (fixtures, oracles)
 - **Transactions:**
   - Transaction (status: uncleared/cleared/reconciled), SplitLine, which holds the category, tags
     and any transfer link
-  - TransferLink, ReconcileSession
-  - ScheduledTransaction (a recurrence rule from Quicken's `ZRECURRENCEJSON`)
+  - TransferLink, ReconcileSession (from 2017 only the last or in-progress one exists)
+  - ScheduledTransaction (an iCalendar RRULE from `ZSCHEDULEENTRY.ZPATTERN`, plus an end date or
+    count)
 - **Budgets and rules:** Budget, QuickFill and renaming rules.
 - **Investments:** Security, SecurityPrice, InvestmentAction (enum), Lot (derived, recomputed),
   Attachment.
@@ -206,13 +232,18 @@ Full list: 02 §6.
 
 ## 8. Risks
 
-- **The 2017 schema is unverified until we see his file.** The schema references came from Quicken 9.x;
-  the reader must not assume columns exist.
+- **The 2017 column values are unverified until we see his file.** The table and column names are
+  known (ModelBundle 22, 05 §2), but status codes and archived blobs are not. The reader still
+  reads the schema at run time, because his file could carry an older model if it was never
+  migrated.
 - **The encrypted-at-rest stub:** if his file is encrypted while Quicken is closed, he needs a
   one-time password removal in Quicken.
 - **Bank connectivity keeps eroding:** plan around file import, not live sync.
 - **VoiceOver on large web tables may force a SwiftUI front end:** keep the core separate from
   the UI.
+- **Repeating Quicken's Rosetta problem:** an Intel-only helper or library slipped into the
+  bundle would bring Rosetta back. Mitigation: everything is universal, and the checker fails
+  the build otherwise (ADR 0001).
 - **A Mac is needed for building and QA:** the developer's laptop. Develop and test the core
   on Linux; check the UI on the laptop at each milestone.
 - **Support is remote, for one non-technical user:** updates must be silent and safe, and
@@ -222,10 +253,16 @@ Full list: 02 §6.
 
 - [x] Project scaffold, agent-skills docs
 - [x] Research: alternatives, data format, features/UI, connectivity/stack
+- [x] Read the Quicken 2017 app bundle: data model, register defaults, keys, help book
+      (`docs/research/05-quicken-2017-app.md`, `tools/qmac_model.py`)
 - [ ] Phase 0 facts from the user's Mac (§4)
+- [x] Mac target decided: universal, ad-hoc signed, macOS 26 Tahoe+ (ADR 0001, amended); build checker
+      `tools/check_mac_app.py` with tests (`python3 -m unittest discover -s tools`)
+- [ ] First Tauri build passes the checker and runs natively on an Apple Silicon Mac
 - [ ] Run the 02 §7 probe on his copy; write `docs/research/05-real-schema.md`
 - [ ] Phase 1 `qmac-reader`: staging, mapping, validation, QIF/CSV export
 - [ ] Trial import of the QIF into Moneydance (trial version) and GnuCash; record what is lost
 - [ ] Decision gate: C or E (write an ADR in `docs/adr/`)
 - [ ] If E: `/to-spec` the MVP, then `/to-tickets`
-- [ ] Interface design in parallel: `.scratch/interface-design/` (spec and tickets 01–10)
+- [ ] Interface design in parallel: `.scratch/interface-design/` (spec and tickets 01–11)
+- [ ] Local database encryption at rest: `.scratch/data-store/issues/01-encrypt-local-db.md`

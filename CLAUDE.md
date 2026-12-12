@@ -31,12 +31,15 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 
 ## Branches and private context
 
-- `main` is public and is the only branch pushed (`origin`, GitHub). Public files say "the
+- `main` is public and is the only branch pushed, to remote `public`
+  (`OpenQuickLedger-Release` on GitHub, which runs the Mac build). `origin` is not pushed to. Public files say "the
   user"; sample data is invented and generic.
 - `local` is the working branch, never pushed: `branch.local.pushRemote` points at a missing
   remote and `.git/hooks/pre-push` refuses anything but `main`. Feature branches start from
-  `local`. To publish, fast-forward `main` to `local` (`git switch main && git merge --ff-only
-  local`), then run the push script.
+  `local`. To publish, the push script squashes: it puts `local`'s exact files on `main` as
+  one new commit (listing the commit subjects since the last publish, tracked in the local-only
+  ref `refs/published/local`), then pushes `main`. Squash is the default; `main` never carries
+  `local`'s individual commits.
 - `PRIVATE.md` holds who the user is and his real institutions. It is gitignored on every branch,
   so it is never committed or pushed; it exists only on the developer's disk. Read it when
   personal context matters, and never copy its details into tracked files.

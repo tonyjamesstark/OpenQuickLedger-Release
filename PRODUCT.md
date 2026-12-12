@@ -33,7 +33,7 @@ without relearning, nothing in his history is lost, and he does his monthly rout
 ## Positioning
 
 A private continuation of his own Quicken, not a new finance app. It opens his real history and
-keeps Quicken's places and words: the sidebar of accounts, the register, Bills & Income,
+keeps Quicken's places and words: the sidebar of accounts, the register, Bills,
 Reports, Reconcile. No subscription, no account, no cloud, no budgeting coach.
 
 ## Operating Context
@@ -48,12 +48,12 @@ Reports, Reconcile. No subscription, no account, no cloud, no budgeting coach.
 ## Capabilities and Constraints
 
 - In scope first: account sidebar with balances, register (enter, edit, split, transfer),
-  Bills & Income reminders, reports, reconcile, file import, backup.
+  Bills (bill and income reminders), reports, reconcile, file import, backup.
 - Out of scope: check printing, bill pay, mobile app, investment tracking (unless his file has
   it), budgets coaching, multi-currency, business features.
 - Never writes to his original Quicken file.
 - Terms follow Quicken's where he knows them: Register, Payee, Category, Split, Transfer, Cleared,
-  Reconciled, Bills & Income, Reports.
+  Reconciled, Bills, Mark as Paid, Statement Ending Balance, Reports.
 - Name: **OpenQuickLedger** (decided 2026-12-10). Describe compatibility in words ("opens your Quicken 2017 for Mac files"); never use "Quicken" in the name or logo. Name checks: crates.io, GitHub and web clear; KWIKLEDGERS (Class 35 services) is the nearest mark; a direct USPTO Class 9 search is still to do before going public.
 
 ## Brand Commitments

@@ -7,6 +7,11 @@ __pycache__/
 *.qif
 *.quickendata
 *.quicken
+*.quicken20[0-9][0-9]
+*.quicken20[0-9][0-9]backup
+*.quickenbackup
 *.qxf
 *.qmtf
 PRIVATE.md
+# Invented test files only; real downloads stay in /samples/.
+!/ui/checks/fixtures/*.qfx
