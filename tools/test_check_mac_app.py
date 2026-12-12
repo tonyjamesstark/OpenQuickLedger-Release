@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -49,7 +50,8 @@ BOTH = {"arm64", "x86_64"}
 
 class CheckMacApp(unittest.TestCase):
     def run_check(self, exe, need=BOTH, **kw):
-        with tempfile.TemporaryDirectory() as d:
+        # The synthetic Mach-Os carry a placeholder signature that real codesign (on a Mac) rejects.
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(c.shutil, "which", return_value=None):
             return c.check(make_app(Path(d), exe, **kw), "26.0", need)[0]
 
     def test_universal_signed_passes(self):
