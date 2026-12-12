@@ -43,3 +43,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 - Real data stays in `samples/` (also ignored).
 - Tag `archive/pre-public` holds the pre-public history, which has personal details inline.
   Local only; the pre-push hook refuses it.
+
+## Ponytail
+
+Use ponytail mode (`ponytail:ponytail`) for implementation work in this repo. Mark deliberate
+shortcuts with a `ponytail:` comment; `/ponytail-debt` collects them.
