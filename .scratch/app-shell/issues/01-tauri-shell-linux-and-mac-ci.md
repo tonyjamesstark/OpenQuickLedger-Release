@@ -1,6 +1,6 @@
 # 01: Tauri shell, built on Linux and by GitHub for Mac
 
-**Status:** in progress
+**Status:** done, except opening it on his Mac
 
 **What to build:** A Tauri 2 app that opens the `ui/` prototype in a window. Build it here on
 Linux, and have GitHub Actions build the universal Mac app, check it with
@@ -27,7 +27,10 @@ Linux, and have GitHub Actions build the universal Mac app, check it with
       about 25 s to first window there, from a D-Bus portal timeout with no desktop session)
 - [x] Register toolbar fits one row at 1280 px with the new Edit button; messages take their
       own line instead of squeezing
-- [ ] First CI run green after the push to `main`; download the artifact
+- [x] First CI run green (run 49031680361, 2026-12-12): universal build, checker, launch on
+      macos-26 (arm64) and macos-26-intel (x86_64). The first run failed in the checker tests
+      (real codesign on the runner); fixed in the tests.
+- [ ] Download the artifact and open it on his Mac (Open Anyway once)
 
 ## Follow-ups
 

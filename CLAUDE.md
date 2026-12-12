@@ -31,15 +31,24 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 
 ## Branches and private context
 
-- `main` is public and is the only branch pushed, to remote `public`
-  (`OpenQuickLedger-Release` on GitHub, which runs the Mac build). `origin` is not pushed to. Public files say "the
-  user"; sample data is invented and generic.
-- `local` is the working branch, never pushed: `branch.local.pushRemote` points at a missing
-  remote and `.git/hooks/pre-push` refuses anything but `main`. Feature branches start from
-  `local`. To publish, the push script squashes: it puts `local`'s exact files on `main` as
-  one new commit (listing the commit subjects since the last publish, tracked in the local-only
-  ref `refs/published/local`), then pushes `main`. Squash is the default; `main` never carries
-  `local`'s individual commits.
+- Public repo: remote `public` (`OpenQuickLedger-Release` on GitHub, which runs the Mac build).
+  Only `main` and `pr/*` go there; `origin` is not pushed to. Public files say "the user";
+  sample data is invented and generic.
+- `local` is the working branch, never pushed. Feature branches start from `local`.
+- **Claude may push and manage pull requests here** (granted by the developer, 2026-12-12; an
+  exception to the global "never push" rule). Flow, with `tools/github_pr.py`:
+  1. `snapshot <feature>` makes `pr/<feature>`: one squashed commit with the feature's exact
+     files on the public `main` (or on the PR's last snapshot, so updates fast-forward).
+  2. `git push -u public pr/<feature>`, run on its own from the repo root (the global hook
+     allows exactly that form here, via `GIT_PUSH_ALLOW` in `~/.claude/host.env`).
+  3. `open <feature>`; `status <n>` shows checks and the failing step's log.
+  4. `merge <n>` squash-merges once checks are green, deletes `pr/<feature>`, moves `main` to
+     the public `main` and fast-forwards `local` to the feature.
+  `.git/hooks/pre-push` refuses any branch but `main` and `pr/*`, deletes, and any commit from
+  `local`'s or the archive tag's history, so only squashed snapshots leave. Squash is the
+  default; `main` never carries `local`'s individual commits. `push--go.sh` (the developer's
+  own direct publish of `local` onto `main`, tracked by the local-only ref
+  `refs/published/local`) still works.
 - `PRIVATE.md` holds who the user is and his real institutions. It is gitignored on every branch,
   so it is never committed or pushed; it exists only on the developer's disk. Read it when
   personal context matters, and never copy its details into tracked files.
