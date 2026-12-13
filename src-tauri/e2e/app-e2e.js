@@ -15,7 +15,7 @@ if (!process.env.DISPLAY) {
 
 const APP = path.resolve(__dirname, '../target/release/openquickledger');
 const PORT = 4444;
-const ELEMENT = 'element-6066-11e4-a52e-4f735466cecc';
+const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'oql-e2e-'));
 const env = { ...process.env, HOME: home, XDG_DATA_HOME: `${home}/.local/share`, XDG_CONFIG_HOME: `${home}/.config`, XDG_CACHE_HOME: `${home}/.cache` };
 const results = [];
@@ -50,7 +50,7 @@ async function launch() {
   const t = Date.now();
   const v = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP } } } });
   const c = client(v.sessionId);
-  await c.until(async () => (await c.count('.register tbody tr[data-id]')) > 0, 60000);
+  await c.until(async () => (await c.count('body[data-ready]')) > 0, 60000);
   c.startedIn = ((Date.now() - t) / 1000).toFixed(1);
   // Count CSP refusals from here on (inline styles, scripts, images the policy blocks).
   await c.exec(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`)); });
@@ -75,12 +75,20 @@ function findFiles(dir, re, out = []) {
     if (!ready) throw new Error('tauri-driver did not start: ' + driverErr);
 
     let c = await launch();
+    check('a fresh install opens on setup, with no sample data', (await c.text('#gate h1')) === 'Welcome to OpenQuickLedger'
+      && (await c.exec(() => D.accounts.length)) === 0, `ready in ${c.startedIn}s`);
+    // Fill the book with the sample data through the page, as if set up; it is saved like any change.
+    await c.exec(() => { (async () => {
+      await loadScript('checks/fixtures/sample-data.js'); await loadScript('checks/fixtures/sample-history.js');
+      fromSample(window.SAMPLE); state.id = 'chk'; closeGate();
+    })(); });
+    await c.until(async () => (await c.count('.register tbody tr[data-id]')) > 0, 10000);
     check('the built app opens on the register', (await c.text('h1')) === 'BofA Checking', `ready in ${c.startedIn}s`);
     check('window title', (await c.title()) === 'OpenQuickLedger', await c.title());
     check('served from the app, not a file or web URL', /^(tauri|http:\/\/tauri\.localhost)/.test(await c.url()), await c.url());
 
-    const views = [['[data-view=bills]', 'h1', 'Bills'], ['[data-view=reports]', 'h1', 'Reports'], ['[data-view=all]', 'h1', 'All Transactions'],
-      ['[data-view=settings]', 'h1', 'Settings'], ['[data-acct=chk]', 'h1', 'BofA Checking']];
+    const views = [['[data-view=bills]', 'h1', 'Bills'], ['[data-view=reports]', 'h1', 'Reports'], ['[data-view=all]', '.placeholder h2', 'All Transactions'],
+      ['[data-view=settings]', 'h1', 'Preferences'], ['[data-acct=chk]', 'h1', 'BofA Checking']];
     for (const [sel, h, want] of views) {
       await c.click(sel);
       const got = await c.text(h);
@@ -116,14 +124,20 @@ function findFiles(dir, re, out = []) {
     c = await launch();
     const look = await c.exec(() => document.documentElement.dataset.look);
     check('the chosen look survives quitting and reopening', look === 'checkbook', look);
+    check('the accounts and the new transaction survive reopening', (await c.text('h1')) === 'BofA Checking'
+      && (await c.exec(() => D.accounts.find((a) => a.id === 'chk').txns.some((t) => t.payee === 'Corner Hardware'))));
+    const book = findFiles(home, /^book\.json$/);
+    check('the book is saved in the app data folder', book.length === 1 && /org\.openquickledger\.app/.test(book[0]), book.join(', '));
 
-    await c.exec(() => { location.hash = '#setup'; location.reload(); });
+    await c.exec(() => { location.href = location.pathname + '?sample#setup'; });
     await sleep(1500);
     await c.until(async () => (await c.count('[data-key-save]')) > 0, 30000);
     await c.click('[data-key-save]');
     await sleep(3000);
     const saved = findFiles(home, /recovery key/i);
-    check('Save as a file… writes the recovery key to disk', saved.length > 0, saved.length ? saved.map((f) => path.relative(home, f)).join(', ') : `no file anywhere under the app's HOME; the app still says “${await c.text('#g-cont-note')}”`);
+    check('Save as a file… writes the recovery key to the Desktop and says so', saved.length === 1
+      && /Desktop/.test(saved[0]) && fs.readFileSync(saved[0], 'utf8').includes('K7QM-4TRX-9W2H-PZ3N-6YDF-8BCA')
+      && (await c.text('#g-cont-note')).startsWith('Saved on your Desktop as “OpenQuickLedger recovery key.txt”'), saved.length ? saved.map((f) => path.relative(home, f)).join(', ') : `no file anywhere under the app's HOME; the app still says “${await c.text('#g-cont-note')}”`);
     await c.quit();
   } catch (e) {
     check('run completed', false, e.message);

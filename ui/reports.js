@@ -202,7 +202,7 @@ function repWorth(range) {
     <td class="num">${money(p.own)}</td><td class="num">${money(p.owe)}</td><td class="num strong">${money(p.net)}</td>
     <td class="num">${i ? `${p.net - pts[i - 1].net < 0 ? "−" : "+"}${money(Math.abs(p.net - pts[i - 1].net))}` : ""}</td></tr>`).join("");
   const last = pts[pts.length - 1], first = pts[0];
-  return { head: `<b class="num">$${money(last.net)}</b><span>${pts.length < 2 ? "Net worth" : last.net === first.net ? `No change since ${dayName(first.d)}` : `${last.net - first.net < 0 ? "Down" : "Up"} ${money(Math.abs(last.net - first.net))} since ${dayName(first.d)}`}</span>`,
+  return { head: `<b class="num">$${money(last.net)}</b><span>${pts.length < 2 || !D.accounts.length ? "Net worth" : last.net === first.net ? `No change since ${dayName(first.d)}` : `${last.net - first.net < 0 ? "Down" : "Up"} ${money(Math.abs(last.net - first.net))} since ${dayName(first.d)}`}</span>`,
     html: chart + table(["Month end", "You own", "You owe", "Net worth", "Change"], rows, "", "rep-months") };
 }
 

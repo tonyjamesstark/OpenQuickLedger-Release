@@ -1,5 +1,5 @@
 // Quicken 2017 habits: date keys, Cmd-E/D/R, Opt-Cmd-S/N, Edit button, Quicken words.
-// Run: node ui/checks/quicken-keys-walkthrough.js file://$PWD/ui/index.html
+// Run: node ui/checks/quicken-keys-walkthrough.js "file://$PWD/ui/index.html?sample"
 const { webkit } = require('playwright');
 const [url] = process.argv.slice(2);
 const results = [];

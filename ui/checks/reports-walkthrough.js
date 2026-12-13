@@ -1,4 +1,4 @@
-// Reports walkthrough (ticket 06). Run: NODE_PATH=<dir with playwright> node ui/checks/reports-walkthrough.js file://$PWD/ui/index.html <output dir>
+// Reports walkthrough (ticket 06). Run: NODE_PATH=<dir with playwright> node ui/checks/reports-walkthrough.js "file://$PWD/ui/index.html?sample" <output dir>
 // WebKit drives the screens; Chromium prints PDFs to check the one-page layout (set CHROME to a Chromium binary if Playwright's own is missing).
 const { webkit, chromium } = require('playwright');
 const fs = require('fs');

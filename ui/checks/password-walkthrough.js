@@ -1,4 +1,4 @@
-// Password, unlock and recovery key walkthrough (ticket 11). Run: NODE_PATH=<dir with playwright> node ui/checks/password-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Password, unlock and recovery key walkthrough (ticket 11). Run: NODE_PATH=<dir with playwright> node ui/checks/password-walkthrough.js "file://$PWD/ui/index.html?sample" <screenshot dir>
 // Entry points: index.html#locked (password "maple street"), #setup (first run), #nokey (key missing on this Mac).
 const { webkit } = require('playwright');
 const [url, out] = process.argv.slice(2);
@@ -116,8 +116,8 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   // Settings › Password
   await go('');
   await p.keyboard.press('Control+,');
-  check('Cmd-, opens Settings', (await txt('h1')) === 'Settings' && (await p.getAttribute('.band-btn', 'aria-current')) === 'true');
-  check('password off: says what that means', (await txt('.settings section')).includes('Off. Anyone who can use this Mac can open OpenQuickLedger. Your accounts are still stored encrypted.'));
+  check('Cmd-, opens Preferences', (await txt('h1')) === 'Preferences' && (await p.getAttribute('.band-btn', 'aria-current')) === 'true');
+  check('password off: says what that means', (await txt('.settings section')).includes('Off. Anyone who can use this Mac can open OpenQuickLedger.') && !(await txt('.settings')).includes('encrypt'));
   await shot('11-settings-off');
   await p.click('[data-pw-on]');
   await p.fill('#f-pw1', 'abc');
@@ -139,10 +139,10 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await p.keyboard.press('Enter');
   check('change: done', (await txt('.msg')) === 'Password changed. Use the new one from now on.');
   await p.click('[data-pw-off]');
-  check('turn off: says the data stays encrypted', (await txt('#form-dlg header p')).includes('Your accounts stay encrypted'));
+  check('turn off: claims no encryption', (await txt('#form-dlg header p')) === 'OpenQuickLedger will open without asking.');
   await p.fill('#f-cur', 'red gate on elm');
   await p.keyboard.press('Enter');
-  check('turn off: done', (await txt('.msg')) === 'Password is off. Your accounts stay encrypted on this Mac.' && !!(await p.$('[data-pw-on]')));
+  check('turn off: done', (await txt('.msg')) === 'Password is off. OpenQuickLedger opens without asking.' && !!(await p.$('[data-pw-on]')));
 
   // New recovery key from Settings
   await p.click('[data-key-new]');
@@ -150,12 +150,12 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   check('new key: a different key, with Cancel and a warning about the old one', k2 !== KEY && /^([0-9A-Z]{4}-){5}[0-9A-Z]{4}$/.test(k2)
     && !!(await p.$('[data-gate-cancel]')) && (await txt('#gate')).includes('Your old key stops working when you click Continue.'));
   await p.click('[data-gate-cancel]');
-  check('Cancel keeps the old key', (await p.evaluate(() => SEC.recovery)) === KEY && (await txt('.msg')) === 'Kept your recovery key as it was.');
+  check('Cancel keeps the old key', (await p.evaluate(async (k) => D.security.keyHash === await sha256(normKey(k)), KEY)) && (await txt('.msg')) === 'Kept your recovery key as it was.');
   await p.click('[data-key-new]');
   const k3 = (await txt('.rkey')).replace(/ /g, '-');
   await p.click('[data-key-print]');
   await p.click('#gate [type=submit]');
-  check('Continue switches to the new key', (await p.evaluate(() => SEC.recovery)) === k3 && (await txt('.msg')).startsWith('Your new recovery key is in use.'));
+  check('Continue switches to the new key', (await p.evaluate(async (k) => D.security.keyHash === await sha256(normKey(k)), k3)) && (await txt('.msg')).startsWith('Your new recovery key is in use.'));
 
   // Both looks, both sizes
   for (const look of ['drawer', 'checkbook']) {

@@ -7,17 +7,6 @@ const REPEATS = [
 ];
 const repeatText = (k) => REPEATS.find(([v]) => v === k)[1];
 
-function initBills() {
-  D.reminders.forEach((r) => {
-    r.id = ++seq;
-    r.split = r.split ? r.split.map(([cat, memo, amt]) => ({ cat, memo, amt })) : null;
-  });
-  D.entered = D.entered.map((e) => {
-    const t = acct(e.acct).txns.find((x) => x.payee === e.payee && x.date === e.date);
-    return { id: ++seq, payee: e.payee, acct: e.acct, date: e.date, amt: t.amt, txnId: t.id };
-  });
-}
-
 function addMonths(iso, n) {
   const [y, m, d] = iso.split("-").map(Number);
   const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
@@ -226,7 +215,7 @@ function openReminder(r, fromRegister = false) {
 }
 
 function newReminder(fromTxn) {
-  const base = { id: ++seq, payee: "", amt: 0, acct: state.view === "account" ? state.id : "chk", cat: "", repeat: "monthly", next: addMonths(D.today, 1), split: null };
+  const base = { id: ++seq, payee: "", amt: 0, acct: state.view === "account" && cur() ? state.id : D.accounts.find((a) => !a.closed)?.id, cat: "", repeat: "monthly", next: addMonths(D.today, 1), split: null };
   if (fromTxn) Object.assign(base, { payee: fromTxn.payee, amt: fromTxn.amt, cat: fromTxn.cat,
     split: fromTxn.split && fromTxn.split.map((l) => ({ ...l })), next: addMonths(fromTxn.date, 1) });
   openReminder(base, !!fromTxn);
@@ -237,7 +226,7 @@ function billsClick(el) {
   if (el("[data-enter]")) return openEnter(n("[data-enter]", "enter")), true;
   if (el("[data-skip]")) return skip(n("[data-skip]", "skip")), true;
   if (el("[data-edit-rem]")) return openReminder(D.reminders.find((r) => r.id === n("[data-edit-rem]", "editRem"))), true;
-  if (el("[data-new-rem]")) return newReminder(), true;
+  if (el("[data-new-rem]")) return (D.accounts.length ? newReminder() : sayBills("Add an account first: the reminder needs one to pay from.")), true;
   if (el("[data-goto]")) {
     const e = D.entered.find((x) => x.id === n("[data-goto]", "goto"));
     Object.assign(state, { view: "account", id: e.acct, sel: e.txnId, msg: null, filters: { ...FILTERS } });

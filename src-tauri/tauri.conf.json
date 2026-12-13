@@ -13,15 +13,17 @@
         "width": 1280,
         "height": 820,
         "minWidth": 1024,
-        "minHeight": 700
+        "minHeight": 700,
+        "label": "main"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
       "dangerousDisableAssetCspModification": [
         "style-src"
       ]
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,

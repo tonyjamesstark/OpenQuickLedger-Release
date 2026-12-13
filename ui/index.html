@@ -27,7 +27,7 @@
       <button data-look="drawer" aria-pressed="true">File Drawer</button>
       <button data-look="checkbook" aria-pressed="false">Checkbook</button>
     </div>
-    <button class="band-btn" data-view="settings">Settings</button>
+    <button class="band-btn" data-view="settings">Preferences</button>
   </div>
   <section class="sheet" id="sheet" aria-live="polite"></section>
 </main>
@@ -50,13 +50,14 @@
 <input type="file" id="import-file" accept=".qfx,.ofx,.csv" hidden>
 <div class="drop-overlay" aria-hidden="true"><div><b>Drop the file to import it</b><span>A bank download: Quicken file (.qfx) or spreadsheet (.csv)</span></div></div>
 <div id="live" class="sr" aria-live="polite"></div>
-<script src="data.js"></script>
-<script src="history.js"></script>
+<script src="store.js"></script>
 <script src="bills.js"></script>
 <script src="reconcile.js"></script>
 <script src="reports.js"></script>
 <script src="import.js"></script>
 <script src="settings.js"></script>
+<script src="setup.js"></script>
+<script src="menu.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

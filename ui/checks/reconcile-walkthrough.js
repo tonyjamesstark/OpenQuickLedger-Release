@@ -1,4 +1,4 @@
-// Reconcile walkthrough (ticket 05). Run: NODE_PATH=<dir with playwright> node ui/checks/reconcile-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Reconcile walkthrough (ticket 05). Run: NODE_PATH=<dir with playwright> node ui/checks/reconcile-walkthrough.js "file://$PWD/ui/index.html?sample" <screenshot dir>
 // Worked sample: BofA Visa statement of 12/8/2026. Previous balance 1,996.46; charges 64.20 + 82.15 + 23.48 + 58.40 + 15.49
 // + interest 14.32; payment 1,102.65; new balance 1,151.85. Netflix (15.49) starts unticked, so the difference starts at 15.49.
 const { webkit } = require('playwright');

@@ -1,13 +1,20 @@
 // App password, unlock and recovery key screens (ticket 11; data-store ticket 01).
-// Prototype only: the password sits in memory as plain text to drive the screens. The real app derives a key from it
-// (Argon2id), wraps the database key with it, and never stores the password.
-const SEC = { password: null, recovery: "K7QM-4TRX-9W2H-PZ3N-6YDF-8BCA", keySaved: "2026-12-10" };
+// The password and recovery key are kept only as SHA-256 hashes in D.security, and protect nothing yet.
+// ponytail: the real app derives a key from the password (Argon2id) and wraps the database key with it (data-store 01).
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const pwMatches = async (pw) => !!D.security.pwHash && (await sha256(pw || "")) === D.security.pwHash;
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const normKey = (s) => s.toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1").replace(/[^0-9A-Z]/g, "");
 const groupKey = (s) => s.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 24).match(/.{1,4}/g)?.join("-") || "";
 const newKey = () => groupKey([...crypto.getRandomValues(new Uint8Array(24))].map((b) => CROCKFORD[b % 32]).join(""));
-// gate: null (app open) | { screen: "unlock" | "recover" | "newpass" | "setup", why, key, saved }
+// gate: null (app open), { screen: "unlock" | "recover" | "newpass" | "setup", why, key, saved },
+// or { screen } for a screen in GATE_SCREENS.
 let gate = null;
+// Screens other files draw in the gate: { render(), click(el), imported(account, result, file) }.
+const GATE_SCREENS = {};
 
 function openGate(g) {
   gate = g;
@@ -28,6 +35,7 @@ const pwField = (name, label, auto) => `<label class="gate-lbl" for="g-${name}">
 
 function renderGate() {
   const g = gate;
+  if (GATE_SCREENS[g.screen]) return GATE_SCREENS[g.screen].render();
   let body;
   if (g.screen === "unlock") {
     body = `<h1 id="gate-title">OpenQuickLedger</h1>
@@ -56,7 +64,7 @@ function renderGate() {
       <p class="gate-err" role="alert"></p>
       <button type="submit" class="btn primary big">Save and open</button>`;
   } else {
-    const fresh = g.why === "first";
+    const fresh = g.why === "first" || !D.security.keyHash;
     body = `<h1 id="gate-title">${fresh ? "Save your recovery key" : "Your new recovery key"}</h1>
       <p>If you forget your password or move to a new Mac, this key is the only way to open your accounts.
         Nobody else has a copy: not the developer, not Apple.</p>
@@ -68,7 +76,7 @@ function renderGate() {
         <button type="button" class="btn big" data-key-save>Save as a file…</button></div>
       <p class="gate-note" id="g-cont-note" role="status">${g.saved ? "Done. You can continue." : "Print it or save it first, then Continue."}</p>
       <div class="gate-row"><button type="submit" class="btn primary big" ${g.saved ? "" : "disabled"} aria-describedby="g-cont-note">Continue</button>
-        ${fresh ? "" : `<button type="button" class="btn big" data-gate-cancel>Cancel</button>`}</div>`;
+        ${g.why === "new" ? `<button type="button" class="btn big" data-gate-cancel>Cancel</button>` : ""}</div>`;
   }
   $("#gate").innerHTML = `<form class="gate-card${g.screen === "setup" ? " wide" : ""}" novalidate aria-labelledby="gate-title">${body}</form>`;
   ($("#gate input:not([type=checkbox])") || $("#gate [data-key-print]"))?.focus();
@@ -82,28 +90,32 @@ function gateFail(msg) {
   f.select();
 }
 
-function gateSubmit(f) {
+async function gateSubmit(f) {
   const g = gate;
   if (g.screen === "unlock") {
-    if (f.get("pw") === SEC.password) return closeGate();
+    if (await pwMatches(f.get("pw"))) return closeGate();
     return gateFail(f.get("pw") ? "That isn’t the password. Check that Caps Lock is off, then type it again." : "Type your password, then press Return.");
   }
   if (g.screen === "recover") {
-    if (normKey(f.get("key")) !== normKey(SEC.recovery)) {
+    if (!D.security.keyHash) return gateFail("No recovery key was made for these accounts, so only the password opens them.");
+    if ((await sha256(normKey(f.get("key")))) !== D.security.keyHash) {
       return gateFail("That isn’t the recovery key for these accounts. Check each group against your printed copy.");
     }
-    if (g.why === "nokey" && !SEC.password) return closeGate("Your accounts are open. The key is saved on this Mac again.");
+    if (g.why === "nokey" && !D.security.pwHash) return closeGate("Your accounts are open. The key is saved on this Mac again.");
     return openGate({ screen: "newpass", why: g.why });
   }
   if (g.screen === "newpass") {
     const err = newPassError(f.get("pw1"), f.get("pw2"));
     if (err) return gateFail(err);
-    SEC.password = f.get("pw1");
+    D.security.pwHash = await sha256(f.get("pw1"));
     return closeGate("Your new password is set. Your accounts are open.");
   }
   if (g.screen === "setup" && g.saved) {
-    if (g.why === "new") Object.assign(SEC, { recovery: g.key, keySaved: D.today });
-    return closeGate(g.why === "first" ? "Setup is finished. Your accounts are ready." : "Your new recovery key is in use. Throw away the old one.");
+    if (g.why === "first") return closeGate("Setup is finished. Your accounts are ready.");
+    const had = !!D.security.keyHash;
+    Object.assign(D.security, { keyHash: await sha256(normKey(g.key)), keySaved: D.today });
+    return closeGate(had ? "Your new recovery key is in use. Throw away the old one."
+      : "Your recovery key is made. A password can be turned on now, if you want one.");
   }
 }
 
@@ -114,48 +126,75 @@ function newPassError(a, b) {
   return "";
 }
 
-function saveKeyFile(key) {
+// In the app the key is written to the Desktop by Rust (a blob download writes nothing in the app window); in a
+// browser page it is downloaded. Resolves to the words for where it went.
+async function saveKeyFile(key) {
   const text = `OpenQuickLedger recovery key\n\n${key}\n\nMade ${dayName(D.today)}, ${D.today.slice(0, 4)}.\n`
     + "It opens your accounts if you forget your password or move to a new Mac.\n"
     + "Keep it with your important papers. Anyone who has it and a copy of your file can open your accounts.\n";
+  if (TAURI) {
+    const file = await TAURI.invoke("save_key_file", { text });
+    return `Saved on your Desktop as “${file}”.`;
+  }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
   a.download = "OpenQuickLedger recovery key.txt";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return "Done.";
 }
 
 function gateClick(el) {
+  if (GATE_SCREENS[gate.screen]) return GATE_SCREENS[gate.screen].click(el);
   if (el("[data-forgot]")) return openGate({ screen: "recover", why: "forgot" });
   if (el("[data-gate-back]")) return openGate({ screen: "unlock" });
-  if (el("[data-gate-cancel]")) return closeGate("Kept your recovery key as it was.");
+  if (el("[data-gate-cancel]")) {
+    return closeGate(D.security.keyHash ? "Kept your recovery key as it was." : "No recovery key was made.");
+  }
   const pr = el("[data-key-print]"), sv = el("[data-key-save]");
-  if (pr || sv) {
-    if (pr) window.print(); else saveKeyFile(gate.key);
-    gate.saved = true;
+  if (pr || sv) keyKept(pr ? (window.print(), Promise.resolve("Done.")) : saveKeyFile(gate.key));
+}
+
+async function keyKept(done) {
+  const g = gate;
+  try {
+    const where = await done;
+    if (gate !== g) return;
+    g.saved = true;
     $("#gate [type=submit]").disabled = false;
-    $("#g-cont-note").textContent = "Done. You can continue.";
+    $("#g-cont-note").textContent = `${where} You can continue.`;
+  } catch (e) {
+    $("#g-cont-note").textContent = `Couldn’t save the file (${e}). Print the key instead, or try again.`;
   }
 }
 
 /* ---------- Settings screen ---------- */
 
 function renderSettings() {
-  const on = !!SEC.password;
+  const { pwHash, keyHash, keySaved } = D.security;
+  const pwButtons = pwHash
+    ? `<button class="btn" data-pw-change>Change password…</button>
+      <button class="btn" data-pw-off>Turn off password…</button>`
+    : keyHash ? `<button class="btn primary" data-pw-on>Turn on password…</button>` : "";
   $("#sheet").innerHTML = `
-    <header class="sheet-head"><div><h1>Settings</h1><div class="sub">Password and recovery key</div></div></header>
+    <header class="sheet-head"><div><h1>Preferences</h1><div class="sub">Password and recovery key</div></div></header>
     <div class="table-wrap settings">
       <section aria-labelledby="s-pw"><h2 id="s-pw">Password</h2>
-        <p class="state">${on ? "<b>On.</b> OpenQuickLedger asks for it each time it opens."
-          : "<b>Off.</b> Anyone who can use this Mac can open OpenQuickLedger. Your accounts are still stored encrypted."}</p>
-        <div class="gate-row">${on ? `<button class="btn" data-pw-change>Change password…</button><button class="btn" data-pw-off>Turn off password…</button>`
-          : `<button class="btn primary" data-pw-on>Turn on password…</button>`}</div></section>
+        <p class="state">${pwHash ? "<b>On.</b> OpenQuickLedger asks for it each time it opens."
+          : "<b>Off.</b> Anyone who can use this Mac can open OpenQuickLedger."}</p>
+        ${keyHash || pwHash ? "" : `<p class="form-note">Make a recovery key first, below. It opens your accounts if the
+          password is ever forgotten.</p>`}
+        <div class="gate-row">${pwButtons}</div></section>
       <section aria-labelledby="s-key"><h2 id="s-key">Recovery key</h2>
-        <p class="state">Opens your accounts if you forget the password or move to a new Mac. You saved it on ${dayName(SEC.keySaved)}, ${SEC.keySaved.slice(0, 4)}.</p>
-        <div class="gate-row"><button class="btn" data-key-new>Make a new recovery key…</button></div>
-        <p class="form-note">Do this if the printed key is lost or someone else may have seen it.</p></section>
+        <p class="state">Opens your accounts if you forget the password or move to a new Mac. ${keySaved
+          ? `You saved it on ${dayName(keySaved)}, ${keySaved.slice(0, 4)}.` : "<b>Not made yet.</b>"}</p>
+        <div class="gate-row"><button class="btn${keySaved ? "" : " primary"}" data-key-new>
+          ${keySaved ? "Make a new recovery key…" : "Make a recovery key…"}</button></div>
+        <p class="form-note">${keySaved ? "Do this if the printed key is lost or someone else may have seen it."
+          : "Print it or save it, and keep it with your important papers."}</p></section>
     </div>
-    <footer class="toolbar" aria-label="Settings"><span class="msg" role="status" aria-live="polite">${msgHTML()}</span></footer>`;
+    <footer class="toolbar" aria-label="Preferences">
+      <span class="msg" role="status" aria-live="polite">${msgHTML()}</span></footer>`;
 }
 
 function pwForm(kind) {
@@ -165,20 +204,20 @@ function pwForm(kind) {
     <span></span><label class="check"><input type="checkbox" data-showpw> Show password</label>` : "";
   const t = { on: ["Turn on password", "OpenQuickLedger will ask for it each time it opens. If you forget it, your recovery key still opens your accounts."],
     change: ["Change password", "Type the password you use now, then the new one."],
-    off: ["Turn off password", "OpenQuickLedger will open without asking. Your accounts stay encrypted, and this Mac keeps the key."] }[kind];
+    off: ["Turn off password", "OpenQuickLedger will open without asking."] }[kind];
   openForm(`
     <header><h2 id="form-title">${t[0]}</h2><p>${t[1]}</p></header>
     <div class="form-grid">${cur}${nw}</div>
     <p class="form-err" role="alert"></p>
     <footer><span class="end"></span><button type="button" class="btn" data-form-cancel>Cancel</button>
       <button type="submit" class="btn primary">${t[0]}</button></footer>`,
-  (f) => {
-    if (kind !== "on" && f.get("cur") !== SEC.password) return formFail("That isn’t your current password. Check that Caps Lock is off, then type it again.", "cur");
+  async (f) => {
+    if (kind !== "on" && !(await pwMatches(f.get("cur")))) return formFail("That isn’t your current password. Check that Caps Lock is off, then type it again.", "cur");
     if (kind !== "off") { const err = newPassError(f.get("pw1"), f.get("pw2")); if (err) return formFail(err, err.includes("match") ? "pw2" : "pw1"); }
-    SEC.password = kind === "off" ? null : f.get("pw1");
+    D.security.pwHash = kind === "off" ? null : await sha256(f.get("pw1"));
     closeForm();
     state.msg = { text: { on: "Password is on. OpenQuickLedger will ask for it the next time it opens.", change: "Password changed. Use the new one from now on.",
-      off: "Password is off. Your accounts stay encrypted on this Mac." }[kind], undo: false };
+      off: "Password is off. OpenQuickLedger opens without asking." }[kind], undo: false };
     renderAll();
     $(`[data-pw-${kind === "off" ? "on" : "change"}]`)?.focus();
   });
@@ -208,8 +247,14 @@ function initSettings() {
     const caps = $("#gate .gate-caps");
     if (caps && e.getModifierState) caps.hidden = !e.getModifierState("CapsLock");
   });
-  // Prototype entry points: #locked (password on), #setup (first run), #nokey (key missing on this Mac).
-  if (location.hash === "#locked") { SEC.password = "maple street"; openGate({ screen: "unlock" }); }
-  if (location.hash === "#setup") openGate({ screen: "setup", why: "first", key: SEC.recovery, saved: false });
+}
+
+// The sample book's recovery key, and the screens the walkthroughs open directly: #locked (password on), #setup (the
+// recovery key screen), #nokey (key missing on this Mac).
+const SAMPLE_KEY = "K7QM-4TRX-9W2H-PZ3N-6YDF-8BCA";
+async function sampleGates() {
+  Object.assign(D.security, { keyHash: await sha256(normKey(SAMPLE_KEY)), keySaved: "2026-12-10" });
+  if (location.hash === "#locked") { D.security.pwHash = await sha256("maple street"); openGate({ screen: "unlock" }); }
+  if (location.hash === "#setup") openGate({ screen: "setup", why: "first", key: SAMPLE_KEY, saved: false });
   if (location.hash === "#nokey") openGate({ screen: "recover", why: "nokey" });
 }

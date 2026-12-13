@@ -1,6 +1,6 @@
 # 02: End-to-end tests on the built app
 
-**Status:** in progress (blocked on `webkit2gtk-driver`)
+**Status:** in progress (suite green; print still a hand check)
 
 **What to build:** Tests that drive the built app, not a browser page, so behaviour that differs
 inside the app window (printing, saving files, the content-security policy, saved settings) is
@@ -14,11 +14,15 @@ Run: `(cd src-tauri && cargo build --release) && node src-tauri/e2e/app-e2e.js`
 ## Tasks
 
 - [x] `tauri-driver` 2.2.0 (`cargo install tauri-driver --locked`)
-- [ ] `webkit2gtk-driver` (developer, sudo): apt was held up by an earlier install
+- [x] `webkit2gtk-driver` (developer, sudo), 2026-12-13
 - [x] Suite written: opens, every screen, 5 reports, Reconcile, new transaction, no CSP
       refusals, look survives a restart, recovery key file reaches the disk
-- [ ] First run; fix what it finds
-- [ ] "Save as a file…" for the recovery key: expected to fail in the app (blob download); the
-      app also says "Done" whether or not a file was written. Needs a native save dialog.
+- [x] First run; fix what it finds (2026-12-13): the suite's W3C element key had a typo (`…cecc`
+      for `…cecf`), so no click worked; the All Transactions placeholder has an `h2`, not an `h1`.
+      Then 23/23, twice in a row.
+- [x] "Save as a file…" for the recovery key: confirmed broken in the app (blob download wrote
+      nothing, yet it said "Done"). Now the Rust command `save_key_file` writes it to the Desktop
+      under a free name and the screen says where; a failure says so and keeps Continue off.
+      Simpler for the user than a save dialog, and no new dependency.
 - [ ] Print (Reports, recovery key): `window.print()` does nothing in the macOS app window;
       needs a native print command. Hand check on the Mac.

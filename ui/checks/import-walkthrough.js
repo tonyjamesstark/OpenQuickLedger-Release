@@ -1,4 +1,4 @@
-// Import walkthrough (ticket 07). Run: NODE_PATH=<dir with playwright> node ui/checks/import-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Import walkthrough (ticket 07). Run: NODE_PATH=<dir with playwright> node ui/checks/import-walkthrough.js "file://$PWD/ui/index.html?sample" <screenshot dir>
 // Files in ui/checks/fixtures are invented, in Bank of America's download formats.
 const { webkit } = require('playwright');
 const fs = require('fs');
@@ -117,7 +117,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await choose(fx('costco-citi-7712.qfx'));
   check('unknown account number: asks which account', (await txt('#form-dlg h2')) === 'Which account is this file for?'
     && (await txt('#form-dlg header p')).includes('account ending in 7712'));
-  check('only open, shown bank and card accounts offered', JSON.stringify(await p.$$eval('#f-acct option', (o) => o.map((x) => x.value))) === '["chk","sav","visa","citi"]');
+  check('only open, shown bank and card accounts offered', JSON.stringify(await p.$$eval('#f-acct option', (o) => o.map((x) => x.value))) === '["chk","sav","visa","citi","new"]');
   await shot('07-which-account');
   await p.selectOption('#f-acct', 'citi');
   await p.click('#form-dlg [type=submit]');

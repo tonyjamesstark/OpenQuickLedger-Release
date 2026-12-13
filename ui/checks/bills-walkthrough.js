@@ -1,4 +1,4 @@
-// Bills & Income walkthrough (ticket 04). Run: NODE_PATH=<dir with playwright> node ui/checks/bills-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Bills & Income walkthrough (ticket 04). Run: NODE_PATH=<dir with playwright> node ui/checks/bills-walkthrough.js "file://$PWD/ui/index.html?sample" <screenshot dir>
 const { webkit } = require('playwright');
 const [url, out] = process.argv.slice(2);
 const results = [];

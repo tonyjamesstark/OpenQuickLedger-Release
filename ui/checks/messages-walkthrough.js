@@ -1,4 +1,4 @@
-// Messages, errors and undo across screens (ticket 08). Run: NODE_PATH=<dir with playwright> node ui/checks/messages-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Messages, errors and undo across screens (ticket 08). Run: NODE_PATH=<dir with playwright> node ui/checks/messages-walkthrough.js "file://$PWD/ui/index.html?sample" <screenshot dir>
 const { webkit } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +8,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
 
 // Source audit: the rules hold everywhere, not only on the paths walked below.
 const ui = path.join(__dirname, '..');
-const src = ['app.js', 'bills.js', 'reconcile.js', 'reports.js', 'import.js', 'settings.js'].map((f) => [f, fs.readFileSync(path.join(ui, f), 'utf8')]);
+const src = ['app.js', 'bills.js', 'reconcile.js', 'reports.js', 'import.js', 'settings.js', 'setup.js', 'menu.js'].map((f) => [f, fs.readFileSync(path.join(ui, f), 'utf8')]);
 const all = src.map(([, s]) => s).join('\n');
 check('no "are you sure" prompts (confirm/alert)', !/\b(confirm|alert)\(/.test(all));
 check('every undo point is labelled', !/pushUndo\(\)/.test(all), (all.match(/pushUndo\(\)/g) || []).length + ' unlabelled');

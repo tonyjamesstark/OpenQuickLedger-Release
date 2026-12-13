@@ -1,17 +1,11 @@
-const D = window.SAMPLE;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FILTERS = { date: "all", type: "all", status: "any", q: "" };
 
 let seq = 0;
-const toTxn = ([date, num, payee, cat, amt, clr, f = {}]) => ({
-  id: ++seq, date, num, payee, cat, amt, clr, hand: !!f.hand, link: f.link || null, memo: f.memo || "",
-  split: f.split ? f.split.map(([cat, memo, amt]) => ({ cat, memo, amt })) : null,
-});
-D.accounts.forEach((a) => (a.txns = a.txns.map(toTxn)));
 
-const state = { view: "account", id: "chk", sel: null, edit: null, filters: { ...FILTERS }, showHidden: false, msg: null };
+const state = { view: "account", id: null, sel: null, edit: null, filters: { ...FILTERS }, showHidden: false, msg: null };
 state.rep = { id: null, range: "year", from: "", to: "", accts: "all", drill: null, err: "" };
 const undoStack = [];
 
@@ -21,6 +15,7 @@ const money = (c, sign = true) => {
   const s = (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return c < 0 && sign ? "−" + s : s;
 };
+const signedMoney = (c) => (c < 0 ? "−$" + money(c, false) : "$" + money(c));
 const fmtDate = (iso) => {
   const [y, m, d] = iso.split("-");
   return y === D.today.slice(0, 4) ? `${MONTHS[+m - 1]} ${+d}` : `${+m}/${+d}/${y}`;
@@ -164,6 +159,7 @@ function renderSidebar() {
   const hiddenCount = D.accounts.filter((a) => a.hidden).length;
   $("#accounts").innerHTML = D.groups.map((g) => {
     const all = D.accounts.filter((a) => a.group === g.id);
+    if (!all.length) return "";
     const shown = all.filter((a) => !a.hidden || state.showHidden).sort((x, y) => !!x.closed - !!y.closed);
     const total = all.reduce((s, a) => s + balance(a), 0);
     return `<div class="group" role="group" aria-labelledby="g-${g.id}">
@@ -181,7 +177,7 @@ function renderSidebar() {
     </div>`;
   }).join("") + (hiddenCount
     ? `<button class="show-hidden" data-toggle-hidden aria-pressed="${state.showHidden}">${state.showHidden ? "Hide hidden accounts" : `Show hidden accounts (${hiddenCount})`}</button>`
-    : "");
+    : "") + `<button class="show-hidden add-acct" data-new-acct>${icon("plus")} Add account</button>`;
   $("#networth").textContent = money(D.accounts.reduce((s, a) => s + balance(a), 0));
   const due = dueCount();
   $("#due-count").textContent = due ? `${due} due` : "";
@@ -202,8 +198,8 @@ function renderRegister() {
     ? `<span class="stamp head-stamp${a.recStamp === "land" ? " land" : ""}" role="img" aria-label="Reconciled ${dayName(a.lastRec.date)}">Reconciled ${dayName(a.lastRec.date)}</span>` : "";
   $("#sheet").innerHTML = `
     <header class="sheet-head">
-      <div><h1>${esc(a.name)}${recStamp}</h1><div class="sub">${esc(group)} · ${esc(a.note)}${a.recon ? ` · reconcile in progress (${dayName(a.recon.date)} statement)` : a.lastRec ? ` · last reconciled to the ${dayName(a.lastRec.date)} statement` : ""}${a.lastImport ? ` · last import ${dayName(a.lastImport)}` : ""}</div></div>
-      <div class="headbal"><b class="num${b < 0 ? " neg" : ""}">${b < 0 ? "−$" + money(b, false) : "$" + money(b)}</b>
+      <div><h1>${esc(a.name)}${recStamp}</h1><div class="sub">${[group, a.note].filter(Boolean).map(esc).join(" · ")}${a.recon ? ` · reconcile in progress (${dayName(a.recon.date)} statement)` : a.lastRec ? ` · last reconciled to the ${dayName(a.lastRec.date)} statement` : ""}${a.lastImport ? ` · last import ${dayName(a.lastImport)}` : ""}</div></div>
+      <div class="headbal"><b class="num${b < 0 ? " neg" : ""}">${signedMoney(b)}</b>
         <span>Balance today · cleared ${money(cleared(a))}</span></div>
     </header>
     ${a.closed ? `<div class="notice">${icon("lock")}<span>This account is closed. Its history is kept, but it takes no new transactions.</span>
@@ -341,7 +337,7 @@ function draftAmount(d) {
 function startEdit(id) {
   const a = cur();
   if (a.closed) return say("This account is closed. Click Reopen account above to make changes.");
-  if (state.edit) return say("Save or cancel the transaction you are editing first.");
+  if (blockedByEdit()) return;
   if (id === "new") {
     state.edit = { id: "new", draft: { id: "new", date: mdY(D.today), num: "", payee: "", cat: "", split: null, out: "", in: "", clr: "" } };
   } else {
@@ -475,6 +471,13 @@ function renderSplit(total) {
   updateSplitSum();
 }
 
+function addSplitLine() {
+  readSplit();
+  splitLines.push({ cat: "", memo: "", amt: 0 });
+  renderSplit(splitTotal());
+  $$("#split-dlg input[name=cat]").at(-1).focus();
+}
+
 function readSplit() {
   for (const el of $$("#split-dlg input")) {
     const l = splitLines[+el.dataset.line];
@@ -518,6 +521,9 @@ function closeSplit(apply) {
 }
 
 /* ---------- actions ---------- */
+
+const EDITING = "Save or cancel the transaction you are editing first.";
+const blockedByEdit = () => !!state.edit && (say(EDITING), true);
 
 function say(text, undoable = false) {
   state.msg = { text, undo: undoable };
@@ -568,9 +574,33 @@ function renderPlaceholder(title, ticket) {
   $("#sheet").innerHTML = `<div class="placeholder"><h2>${title}</h2><p>This screen is designed in ticket ${ticket}.</p></div>`;
 }
 
+function renderNoAccounts() {
+  $("#sheet").innerHTML = `<div class="placeholder"><h2>No accounts yet</h2>
+    <p>Add an account and type in its balance, or bring one in from a file downloaded from your bank.</p>
+    <div class="gate-row center"><button class="btn primary" data-new-acct>${icon("plus")} Add account…</button>
+      <button class="btn" data-act="import">Import Bank File…</button></div></div>`;
+}
+
+function setLook(look) {
+  document.documentElement.dataset.look = look;
+  $$(".seg button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.look === look));
+  try { localStorage.setItem("look", look); } catch {}
+}
+
+// The account views need an account: without one they show the first open one, or "empty" when there are none.
+function pickView() {
+  if (!["account", "reconcile", "empty"].includes(state.view)) return;
+  if (!cur()) state.id = (D.accounts.find((a) => !a.hidden && !a.closed) || D.accounts[0])?.id ?? null;
+  if (!state.id) state.view = "empty";
+  else if (state.view === "empty") state.view = "account";
+}
+
 function renderAll(opts = {}) {
+  if (!SAMPLE_MODE) D.today = localToday();
+  pickView();
   renderSidebar();
-  if (state.view === "account") renderRegister();
+  if (state.view === "empty") renderNoAccounts();
+  else if (state.view === "account") renderRegister();
   else if (state.view === "bills") renderBills();
   else if (state.view === "reconcile") cur().recon ? renderReconcile() : ((state.view = "account"), renderRegister());
   else if (state.view === "reports") renderReports();
@@ -583,6 +613,7 @@ function renderAll(opts = {}) {
   if (state.edit) $(".editbar")?.scrollIntoView({ block: "nearest" });
   if (opts.focusField) focusField(opts.focusField);
   else if (opts.focusRow) $(`.register tr[data-id="${state.sel}"]`)?.focus();
+  saveBook();
 }
 
 document.addEventListener("click", (e) => {
@@ -591,7 +622,7 @@ document.addEventListener("click", (e) => {
   if (sp) sp.closest("form").querySelectorAll("input[autocomplete$=password]").forEach((x) => { x.type = sp.checked ? "text" : "password"; });
   if (el("#gate")) return gateClick(el);
   if (el("#split-dlg")) {
-    if (el("[data-add-line]")) { readSplit(); splitLines.push({ cat: "", memo: "", amt: 0 }); renderSplit(splitTotal()); { const cats = $$("#split-dlg input[name=cat]"); cats[cats.length - 1].focus(); } }
+    if (el("[data-add-line]")) addSplitLine();
     else if (el("[data-remove-line]")) { readSplit(); splitLines.splice(+el("[data-remove-line]").dataset.removeLine, 1); renderSplit(splitTotal()); }
     else if (el("[data-adjust]")) { readSplit(); renderSplit(splitLines.reduce((s, l) => s + l.amt, 0)); $("[data-split-done]").focus(); }
     else if (el("[data-split-done]")) closeSplit(true);
@@ -604,19 +635,15 @@ document.addEventListener("click", (e) => {
   if (state.view === "reports" && reportsClick(el)) return;
   if (state.view === "settings" && settingsClick(el)) return;
   const look = el("[data-look]:not(html)");
-  if (look) {
-    document.documentElement.dataset.look = look.dataset.look;
-    $$(".seg button").forEach((b) => b.setAttribute("aria-pressed", b === look));
-    try { localStorage.setItem("look", look.dataset.look); } catch {}
-    return;
-  }
+  if (look) return setLook(look.dataset.look);
   if (el("[data-save]")) return saveEdit();
   if (el("[data-cancel]")) return cancelEdit();
   if (el("[data-split-edit]")) return openSplit();
   if (el("[data-undo]")) return undo(), renderAll({ focusRow: true });
-  if (state.edit && (el("[data-acct]") || el("[data-view]") || el(".register tbody tr[data-id]:not(.editing)") || el("[data-new]") || el("[data-act]"))) {
-    if (!el(".editing") && !el(".editbar")) return say("Save or cancel the transaction you are editing first.");
+  if (state.edit && (el("[data-acct]") || el("[data-new-acct]") || el("[data-view]") || el(".register tbody tr[data-id]:not(.editing)") || el("[data-new]") || el("[data-act]"))) {
+    if (!el(".editing") && !el(".editbar")) return say(EDITING);
   }
+  if (el("[data-new-acct]")) return openNewAccount();
   if (el("[data-toggle-hidden]")) { state.showHidden = !state.showHidden; return renderAll(); }
   const ac = el("[data-acct]");
   if (ac) { Object.assign(state, { view: "account", id: ac.dataset.acct, sel: null, msg: null, filters: { ...FILTERS } }); return renderAll(); }
@@ -671,6 +698,7 @@ document.addEventListener("input", (e) => {
 });
 
 document.addEventListener("change", (e) => {
+  if (e.target.closest("#form-dlg")) return accountFormChange(e.target);
   if (e.target.dataset.rep) return reportsChange(e.target);
   const f = e.target.dataset.filter;
   if (f && f !== "q") { state.filters[f] = e.target.value; renderAll(); $(`[data-filter="${f}"]`).focus(); }
@@ -697,6 +725,13 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (fdlg().open) return;
+  const id = mod ? KEYS[keyCombo(e)] : null;
+  if (id) {
+    // In the app the menu item has the same key and sends it to menuCommand itself.
+    if (TAURI || (["undo", "redo"].includes(id) && isTyping())) return;
+    e.preventDefault();
+    return menuCommand(id);
+  }
   if (dlg().open) {
     if (k === "Enter" && e.target.tagName === "INPUT") {
       e.preventDefault();
@@ -710,21 +745,6 @@ document.addEventListener("keydown", (e) => {
     if (k === "Escape") { e.preventDefault(); return cancelEdit(); }
     return;
   }
-  if (mod && !e.altKey && e.code === "KeyR" && state.view === "bills") {
-    e.preventDefault();
-    const rid = e.target.closest?.("tr[data-rid]")?.dataset.rid || $(".bills tr[data-rid]")?.dataset.rid;
-    return rid && openEnter(+rid);
-  }
-  if (mod && k === ",") { e.preventDefault(); Object.assign(state, { view: "settings", msg: null, edit: null }); return renderAll(); }
-  if (mod && k.toLowerCase() === "z") { e.preventDefault(); return undo(), renderAll({ focusRow: true }); }
-  if (mod && e.altKey && state.view === "account" && !cur().closed) {
-    if (e.code === "KeyN") { e.preventDefault(); return newReminder(); }
-    if (e.code === "KeyS" && state.sel != null) { e.preventDefault(); startEdit(state.sel); return state.edit && openSplit(); }
-  }
-  if (mod && !e.altKey && e.code === "KeyD" && state.view === "account" && state.sel != null && !cur().closed) { e.preventDefault(); return duplicateSelected(); }
-  if (mod && !e.altKey && e.code === "KeyE" && state.view === "account" && state.sel != null && !cur().closed) { e.preventDefault(); return startEdit(state.sel); }
-  if (mod && k.toLowerCase() === "n" && state.view === "account") { e.preventDefault(); return startEdit("new"); }
-  if (mod && k.toLowerCase() === "l" && state.view === "account") { e.preventDefault(); return startReconcile(); }
   if (state.view === "reconcile" && e.target.classList?.contains("rtick") && (k === "ArrowDown" || k === "ArrowUp")) {
     e.preventDefault();
     const ticks = $$(".rtick");
@@ -740,12 +760,27 @@ document.addEventListener("keydown", (e) => {
   if ((k === "Delete" || k === "Backspace") && state.sel != null) { e.preventDefault(); return deleteSelected(); }
 });
 
-try {
-  const saved = localStorage.getItem("look");
-  if (saved) $(`.seg button[data-look="${saved}"]`)?.click();
-} catch {}
-initBills();
-initImport();
-initSettings();
-if (location.hash === "#bills") state.view = "bills";
-renderAll();
+async function boot() {
+  try {
+    const saved = localStorage.getItem("look");
+    if (saved) setLook(saved);
+  } catch {}
+  await loadBook();
+  const band = $(".band .sample");
+  if (saveBlocked) {
+    Object.assign(band, { textContent: saveBlocked, className: "sample blocked" });
+    band.setAttribute("role", "alert");
+  } else if (!SAMPLE_MODE) band.textContent = "";
+  initImport();
+  initSettings();
+  window.__TAURI__?.event.listen("menu", (e) => menuCommand(e.payload));
+  if (location.hash === "#bills") state.view = "bills";
+  if (SAMPLE_MODE) await sampleGates();
+  renderAll();
+  if (!SAMPLE_MODE && !saveBlocked) {
+    if (D.setup) openSetup();
+    else if (D.security.pwHash) openGate({ screen: "unlock" });
+  }
+  document.body.dataset.ready = "";
+}
+boot();

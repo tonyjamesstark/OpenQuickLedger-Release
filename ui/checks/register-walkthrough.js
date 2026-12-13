@@ -1,4 +1,4 @@
-// Register walkthrough (tickets 02-03). Run: NODE_PATH=<dir with playwright> node ui/checks/register-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Register walkthrough (tickets 02-03). Run: NODE_PATH=<dir with playwright> node ui/checks/register-walkthrough.js "file://$PWD/ui/index.html?sample" <screenshot dir>
 const { webkit } = require('playwright');
 const [url, out] = process.argv.slice(2);
 const results = [];

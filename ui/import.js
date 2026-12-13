@@ -22,7 +22,11 @@ function parseQFX(text) {
     if (!date || Number.isNaN(amt) || !tag(b, "FITID")) { bad++; continue; }
     rows.push({ date, amt, text, num: tag(b, "CHECKNUM"), fitid: tag(b, "FITID") });
   }
-  return { acctNo: tag(text, "ACCTID").replace(/\D/g, "").slice(-4), rows, bad };
+  const ledger = text.match(/<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]*)/i);
+  const type = /<CCACCTFROM>/i.test(text) ? "card"
+    : /^(SAVINGS|MONEYMRKT)$/i.test(tag(text, "ACCTTYPE")) ? "savings" : "checking";
+  const acctNo = tag(text, "ACCTID").replace(/\D/g, "").slice(-4);
+  return { acctNo, rows, bad, type, ledger: ledger ? toCents(ledger[1]) : null };
 }
 
 function csvRows(text) {
@@ -48,20 +52,29 @@ function parseCSV(text) {
   const h = lines.findIndex((r) => r.some((c) => /^(posted )?date$/i.test(c)) && r.some((c) => /^amount$/i.test(c)));
   if (h < 0) return null;
   const col = (re) => lines[h].findIndex((c) => re.test(c));
-  const [di, ti, ai, ri, ni] = [col(/^(posted )?date$/i), col(/^(description|payee)$/i), col(/^amount$/i), col(/^reference/i), col(/^(check|num)/i)];
-  if (ti < 0) return null;
-  const rows = [], seen = {};
+  const [dateCol, textCol, amtCol, refCol, numCol, balCol] = [col(/^(posted )?date$/i), col(/^(description|payee)$/i),
+    col(/^amount$/i), col(/^reference/i), col(/^(check|num)/i), col(/^running bal/i)];
+  if (textCol < 0) return null;
+  const rows = [], seen = {}, bals = [];
   let bad = 0;
   for (const r of lines.slice(h + 1)) {
-    if (!r[ai] && /^beginning balance/i.test(r[ti] || "")) continue;
-    const date = parseDate(r[di] || "");
-    const amt = toCents(r[ai] || "");
+    const date = parseDate(r[dateCol] || "");
+    const bal = balCol >= 0 ? toCents(r[balCol] || "") : NaN;
+    if (date && !Number.isNaN(bal)) bals.push({ date, bal });
+    if (!r[amtCol] && /^beginning balance/i.test(r[textCol] || "")) continue;
+    const amt = toCents(r[amtCol] || "");
     if (!date || Number.isNaN(amt)) { bad++; continue; }
-    const base = r[ri] || `${date}|${amt}|${r[ti]}`;
+    const base = r[refCol] || `${date}|${amt}|${r[textCol]}`;
     seen[base] = (seen[base] || 0) + 1;
-    rows.push({ date, amt, text: r[ti], num: ni >= 0 ? r[ni] : "", fitid: `csv:${base}#${seen[base]}` });
+    rows.push({ date, amt, text: r[textCol], num: numCol >= 0 ? r[numCol] : "", fitid: `csv:${base}#${seen[base]}` });
   }
-  return { acctNo: "", rows, bad };
+  // The balance today is the running balance on the newest day: the first such row in a newest-first file, the last
+  // in an oldest-first one.
+  const newestFirst = bals.length > 1 && bals[0].date > bals[bals.length - 1].date;
+  const latest = bals.reduce((m, b) => (b.date > m ? b.date : m), "");
+  const onLatest = bals.filter((b) => b.date === latest);
+  const ledger = onLatest.length ? onLatest[newestFirst ? 0 : onLatest.length - 1].bal : null;
+  return { acctNo: "", rows, bad, type: null, ledger };
 }
 
 /* ---------- entry points ---------- */
@@ -105,20 +118,43 @@ function importFile(file, text) {
   }
   const known = p.acctNo && D.accounts.find((a) => a.acctNo === p.acctNo);
   if (known && known.closed) {
-    return importError("This account is closed", `${name} is for ${esc(known.name)}, which is closed. Open its register, choose Reopen account, then import again.`);
+    return importError("This account is closed",
+      `${name} is for ${esc(known.name)}, which is closed. Open its register, choose Reopen account, then import again.`);
   }
-  if (known) return applyImport(known, p, file);
-  const here = state.view === "account" && !cur().closed && !cur().hidden && ["bank", "card"].includes(cur().kind) ? cur().id : null;
-  const opts = D.accounts.filter((a) => !a.closed && !a.hidden && ["bank", "card"].includes(a.kind))
-    .map((a) => `<option value="${a.id}"${a.id === here ? " selected" : ""}>${esc(a.name)}</option>`).join("");
+  if (known) return importInto(known, p, file);
+  const choices = D.accounts.filter((a) => !a.closed && !a.hidden && ["bank", "card"].includes(a.kind));
+  // From a register, the file most likely belongs to it, unless the file and the account name different account
+  // numbers; during setup, most likely to an account not added yet.
+  const inRegister = !gate && state.view === "account" && choices.includes(cur()) && !(p.acctNo && cur().acctNo);
+  const chosen = inRegister ? cur().id : p.acctNo || gate || !choices.length ? "new" : choices[0].id;
+  const type = p.type || "checking";
+  const option = (value, words) => `<option value="${value}"${value === chosen ? " selected" : ""}>${esc(words)}</option>`;
+  const opts = choices.map((a) => option(a.id, a.name)).join("") + option("new", "A new account…");
+  const bal = p.ledger == null ? "" : money(isOwed(type) ? -p.ledger : p.ledger);
+  const bankTypes = ACCOUNT_TYPES.filter((t) => ["bank", "card"].includes(t.kind));
   openForm(`
-    <header><h2 id="form-title">Which account is this file for?</h2>
-      <p>${p.acctNo ? `${name} is for an account ending in ${p.acctNo}.` : `${name} doesn’t say which account it came from.`}</p></header>
-    <div class="form-grid"><label for="f-acct">Account</label>${selectBox("acct", opts)}</div>
+    <header><h2 id="form-title">${choices.length ? "Which account is this file for?" : "Set up the account for this file"}
+      </h2><p>${p.acctNo ? `${name} is for an account ending in ${p.acctNo}.`
+        : `${name} doesn’t say which account it came from.`}</p></header>
+    <div class="form-grid">
+      ${choices.length ? `<label for="f-acct">Account</label>${selectBox("acct", opts)}`
+        : `<input type="hidden" name="acct" value="new">`}
+      <div class="form-sub" data-new-fields ${chosen === "new" ? "" : "hidden"}>${accountFields({ type, bal,
+        types: bankTypes, name: p.acctNo ? `${typeOf(type).words} ending ${p.acctNo}` : "" })}</div>
+    </div>
+    <p class="form-err" role="alert"></p>
     ${p.acctNo ? `<p class="form-note pad">OpenQuickLedger will remember this next time.</p>` : ""}
     <footer><span class="end"></span><button type="button" class="btn" data-form-cancel>Cancel</button>
       <button type="submit" class="btn primary">Import ${p.rows.length} transaction${p.rows.length === 1 ? "" : "s"}</button></footer>`,
-  (f) => { closeForm(); applyImport(acct(f.get("acct")), p, file); });
+  (f) => {
+    if (f.get("acct") !== "new") { closeForm(); return importInto(acct(f.get("acct")), p, file); }
+    const r = readAccount(f);
+    if (r.err) return formFail(r.err, r.field);
+    closeForm();
+    pushUndo(`importing “${file}”`);
+    const a = createAccount({ ...r, acctNo: p.acctNo, note: p.acctNo ? `account ending ${p.acctNo}` : "" });
+    finishImport(a, p, file, mergeRows(a, p));
+  });
 }
 
 /* ---------- matching ---------- */
@@ -158,9 +194,14 @@ function billFor(a, t) {
     && payeeKey(t.payee).startsWith(payeeKey(r.payee)) && Math.abs(daysBetween(r.next, t.date)) <= 10);
 }
 
-function applyImport(a, p, file) {
-  const res = { added: [], matched: [], dup: 0, bills: [] };
+function importInto(a, p, file) {
   pushUndo(`importing “${file}”`);
+  finishImport(a, p, file, mergeRows(a, p));
+}
+
+// A transaction dated up to the day a balance was typed is already in that balance, so the opening absorbs it.
+function mergeRows(a, p) {
+  const res = { added: [], matched: [], dup: 0, bills: [] };
   const batch = ++dlSeq;
   for (const r of p.rows) {
     if (a.txns.some((t) => t.fitid === r.fitid)) { res.dup++; continue; }
@@ -181,18 +222,27 @@ function applyImport(a, p, file) {
       else rem.next = advance(rem.next, rem.repeat);
       res.bills.push(rem);
     }
+    if (a.balDate && t.date <= a.balDate) a.opening -= t.amt;
     a.txns.push(t);
     res.added.push(t);
   }
+  res.batch = batch;
+  return res;
+}
+
+function finishImport(a, p, file, res) {
   if (!res.added.length && !res.matched.length) {
     undoStack.pop();
-    return importError("Nothing new in this file", `All ${p.rows.length} transactions in “${esc(file)}” are already in ${esc(a.name)}. If you expected new ones, download a later range of dates from the bank.`);
+    return importError("Nothing new in this file", `All ${p.rows.length} transactions in “${esc(file)}” are already in
+      ${esc(a.name)}. If you expected new ones, download a later range of dates from the bank.`);
   }
   if (p.acctNo) a.acctNo = p.acctNo;
   sortTxns(a);
-  Object.assign(a, { lastDl: batch, lastImport: D.today });
+  Object.assign(a, { lastDl: res.batch, lastImport: D.today });
   Object.assign(state, { view: "account", id: a.id, sel: null, edit: null, msg: null, filters: { ...FILTERS } });
   renderAll();
+  const imported = gate && GATE_SCREENS[gate.screen]?.imported;
+  if (imported) return imported(a, res, file);
   openSummary(a, res, p, file);
 }
 
@@ -272,7 +322,8 @@ document.addEventListener("drop", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   document.body.classList.remove("dropping");
-  if (state.edit) return say("Save or cancel the transaction you are editing first, then drop the file again.");
+  if (gate && !GATE_SCREENS[gate.screen]?.imported) return;
+  if (state.edit) return say(`${EDITING} Then drop the file again.`);
   if (e.dataTransfer.files.length) importFiles([...e.dataTransfer.files]);
 });
 function initImport() {
