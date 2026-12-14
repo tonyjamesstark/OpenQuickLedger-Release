@@ -1,0 +1,19 @@
+[package]
+name = "oql_store"
+version = "0.1.0"
+description = "OpenQuickLedger's encrypted book file (.scratch/data-store/store-plan.md)"
+license = "GPL-3.0-or-later"
+edition = "2021"
+publish = false
+
+[dependencies]
+oql_core = { path = "../core" }
+rusqlite = { version = "0.44", features = ["bundled-sqlcipher"] }
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"

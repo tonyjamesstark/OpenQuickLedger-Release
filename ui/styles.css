@@ -102,7 +102,34 @@ main{background:var(--band);display:flex;flex-direction:column;min-width:0;min-h
 .search input{border:0;outline:0;font:inherit;width:100%;color:var(--ink);background:none}
 .search input::placeholder{color:var(--ink-3)}
 
-.table-wrap{flex:1;overflow:auto;min-height:0}
+.reg-body{flex:1;display:flex;flex-direction:column;min-height:0}
+.table-wrap{flex:1;overflow:auto;min-height:0;min-width:0}
+.register td.clip .memo,.details .memo{display:block;font-size:15px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis}
+.memo-field{display:flex;align-items:center;gap:8px;flex:1 1 22em;max-width:36em;font-size:16px;color:var(--ink-2)}
+.num-field{display:flex;align-items:center;gap:8px;flex:0 0 auto;font-size:16px;color:var(--ink-2)}
+.num-field .field{width:6.5em}
+/* Details: a strip under the register, beside it when the window has room for both. */
+.details{flex:0 0 auto;max-height:42%;overflow:auto;border-top:1px solid var(--rule-strong);padding:10px 28px 16px;font-size:16px;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 40px;align-content:start}
+.details header{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.details h2{margin:0;font-size:15px;font-weight:600;color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
+.details h3{margin:0 0 10px;font-size:22px;line-height:1.2;overflow-wrap:anywhere}
+.details h4{margin:0 0 6px;font-size:16px;color:var(--ink-2)}
+.details h4:not(:first-child){margin-top:16px}
+.details dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}
+.details dt{color:var(--ink-2)}
+.details dd{margin:0;overflow-wrap:anywhere}
+.details .none{color:var(--ink-3)}
+.details p{margin:0 0 12px;line-height:1.4}
+.details-split{width:100%;border-collapse:collapse}
+.details-split td{padding:6px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+.details-split td.num{text-align:right;white-space:nowrap;padding-left:10px}
+.details-acts{margin-top:14px}
+@media (min-width:1600px){
+  .reg-body{flex-direction:row}
+  .details{flex:0 0 340px;max-height:none;border-top:0;border-left:1px solid var(--rule);padding:14px 20px 20px;display:block}
+  .details .d-more{margin-top:16px}
+}
 table.register{width:100%;border-collapse:collapse;table-layout:fixed}
 .register abbr{text-decoration:none}
 .register td.clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -125,7 +152,12 @@ table.register{width:100%;border-collapse:collapse;table-layout:fixed}
 .register .newrow td{color:var(--ink-3);font-style:italic}
 .w-clr{width:60px}.w-date{width:108px}.w-chk{width:74px}.w-cat{width:18%}.w-amt{width:108px}.w-bal{width:126px}
 @media (min-width:1600px){.w-date{width:124px}.w-chk{width:90px}.w-cat{width:21%}.w-amt{width:150px}.w-bal{width:170px}}
+@media (min-width:1600px){.reg-body:has(.details) .w-date{width:108px}.reg-body:has(.details) .w-chk{width:74px}.reg-body:has(.details) .w-cat{width:18%}.reg-body:has(.details) .w-amt{width:108px}.reg-body:has(.details) .w-bal{width:126px}}
 .register th.col-clr{padding-right:4px}
+.sorter{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:3px;max-width:100%;cursor:pointer;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;border-radius:4px}
+.sorter:hover{color:var(--ink)}
+.sorter:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.sorter .icon{width:14px;height:14px;flex:none}
 .tick{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:6px;border:1.5px solid var(--control-line);background:var(--sheet);color:#fff;padding:0}
 .tick:hover{border-color:var(--ink-2)}
 .tick[data-state="c"]{background:var(--cleared);border-color:var(--cleared)}
@@ -199,6 +231,8 @@ table.register{width:100%;border-collapse:collapse;table-layout:fixed}
 .acct.closed[aria-current="true"]>span:first-child{color:inherit}
 .register tr.editing td{height:56px;padding:0 4px;border-bottom:0}
 .register tr.editing td:first-child{padding-left:28px}
+.all-txns tr.editing td:last-child{padding-right:28px}
+.register.all-txns tr.editbar td{padding-right:28px}
 .register tr.editbar td{height:auto;padding:4px 4px 12px 28px}
 .editbar-in{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .hint{font-size:16px;color:var(--ink-2)}
@@ -210,7 +244,8 @@ table.register{width:100%;border-collapse:collapse;table-layout:fixed}
 .newbtn:hover{color:var(--ink)}
 .register tr.empty td{height:96px;text-align:center;color:var(--ink-2)}
 .msg{flex:1 1 16em;min-width:0;order:1;align-self:center;font-size:16px;color:var(--ink-2);text-align:right;text-wrap:pretty}
-.band .sample{margin-right:auto;font-size:15px;color:var(--ink-2)}
+#band-note{margin-right:auto}
+.band .sample{font-size:15px;color:var(--ink-2)}
 
 /* Split window */
 .dlg{width:min(780px,calc(100vw - 48px));padding:0;border:0;border-radius:12px;background:var(--sheet);color:var(--ink);
@@ -233,6 +268,7 @@ table.register{width:100%;border-collapse:collapse;table-layout:fixed}
 .dlg footer{display:flex;gap:10px;padding:14px 26px;border-top:1px solid var(--rule);background:var(--head-bg);border-radius:0 0 12px 12px}
 .dlg footer .end{margin-left:auto}
 .register tr.editbar td,.register tr.empty td{white-space:normal}
+.memo-field .field{flex:1}
 
 /* Bills & Income */
 .btn.sm{min-height:36px;padding:5px 12px;font-size:16px}
@@ -454,7 +490,7 @@ body.gated #gate{display:grid;place-items:center;min-height:100vh;padding:32px 1
   @page{margin:14mm 12mm}
   :root{--sheet:#fff;--head-bg:#fff}
   body{display:block;background:#fff;font-size:11pt}
-  .sidebar,.band,.filters,.toolbar,.rep-head .back,#live,.dl-notice,.dl,.drop-overlay{display:none !important}
+  .sidebar,.band,.filters,.toolbar,.rep-head .back,#live,.dl-notice,.dl,.drop-overlay,.details{display:none !important}
   main,.sheet{display:block;margin:0;box-shadow:none;border-radius:0;height:auto;overflow:visible}
   .table-wrap{overflow:visible}
   .print-only{display:block}
@@ -482,3 +518,31 @@ body.gated #gate{display:grid;place-items:center;min-height:100vh;padding:32px 1
 }
 .chart .xl,.chart .xls span{text-align:center;line-height:1.2}
 .chart .xl small,.chart .xls small{display:block;font-size:14px}
+
+/* Accounts and first-run setup (app-shell ticket 03) */
+.form-sub{display:contents}
+.form-sub[hidden]{display:none}
+.form-grid>.form-sub>label{font-size:16px;color:var(--ink-2)}
+.form-grid .form-note{margin:-6px 0 0}
+.add-acct{display:flex;align-items:center;gap:6px;text-decoration:none}
+.add-acct:hover{color:var(--shell-fg)}
+.gate-row.center{justify-content:center;margin-top:12px}
+.setup .rep-list{padding:0}
+.setup .rep-pick[aria-disabled="true"]{background:var(--head-bg);border-style:dashed;cursor:default}
+.setup .rep-pick[aria-disabled="true"] b{color:var(--ink-2)}
+.setup .gate-note:empty{display:none}
+.setup>.gate-row:last-child{justify-content:space-between;margin-top:8px}
+.setup>.gate-row:last-child>.btn{min-width:9em}
+.setup-none{font-style:italic}
+.setup-accts{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.setup-accts li{display:flex;justify-content:space-between;gap:16px;padding:10px 2px;border-bottom:1px solid var(--rule);font-size:17px}
+.setup-accts span{color:var(--ink-2)}
+.setup-looks{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.setup-looks .rep-pick{grid-template-columns:1fr;align-content:start;gap:6px}
+.setup-looks .rep-pick[aria-checked="true"]{border-color:var(--focus);box-shadow:0 0 0 2px var(--focus)}
+.setup-looks .swatch{display:block;height:64px;border-radius:6px;border:1px solid var(--rule-strong)}
+/* Fixed colours, not tokens: each swatch previews its own look while the other look is on screen. */
+.look-drawer .swatch{background:linear-gradient(90deg,#2f3b36 0 34%,#ecdba9 34% 38%,#fff 38%)}
+.look-checkbook .swatch{background:linear-gradient(90deg,#e2eee4 0 34%,#fff 34%),repeating-linear-gradient(#fff 0 14px,#f7fbf8 14px 28px);
+  background-blend-mode:multiply}
+.band .sample.blocked{color:var(--neg);font-weight:600;font-size:16px;max-width:60ch}

@@ -1,8 +1,10 @@
-// Import walkthrough (ticket 07). Run: NODE_PATH=<dir with playwright> node ui/checks/import-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Import walkthrough (ticket 07). Start the dev server (target/debug/oql_devserver 8765), then run:
+// NODE_PATH=<dir with playwright> node ui/checks/import-walkthrough.js http://127.0.0.1:8765/index.html?sample <screenshot dir>
 // Files in ui/checks/fixtures are invented, in Bank of America's download formats.
 const { webkit } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const settle = require('./settle');
 const [url, out] = process.argv.slice(2);
 const fx = (n) => path.join(__dirname, 'fixtures', n);
 const results = [];
@@ -10,7 +12,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
 
 (async () => {
   const b = await webkit.launch();
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const p = settle(await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }));
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -23,6 +25,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
     const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-imp-choose]')]);
     await chooser.setFiles(file);
     await p.waitForSelector('#form-dlg[open] h2');
+    await p.idle();
   };
   const drop = async (name, body) => {
     await p.evaluate(([name, body]) => {
@@ -33,6 +36,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
       document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
     }, [name, body]);
     await p.waitForSelector('#form-dlg[open] h2');
+    await p.idle();
   };
   const balance = () => txt('.headbal b');
   const rows = () => p.$$eval('.register tbody tr[data-id]', (r) => r.length);
@@ -60,7 +64,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
 
   // Story 23: marks, matching, filters
   await p.click('#form-dlg [type=submit]');
-  check('Show what came in filters to the last import', (await p.inputValue('[data-filter=status]')) === 'lastdl' && (await rows()) === 13);
+  check('Show what came in filters to the last import', (await p.inputValue('[name="filter.status"]')) === 'lastdl' && (await rows()) === 13);
   check('focus lands on the first imported row', await p.evaluate(() => document.activeElement.matches('.register tr[data-id]')));
   await shot('07-last-import');
   const marks = await p.$$eval('.register .dl', (x) => x.map((d) => d.className));
@@ -81,14 +85,14 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   check('new: ATM withdrawal gets last time’s category', atm?.cat === 'Cash');
   const wal = await row('Walgreens');
   check('new payee: store number and town trimmed, no category guessed', wal?.mark === 'New' && wal.cat === '');
-  check('nothing doubled: 3 rows added in all', (await (async () => { await p.selectOption('[data-filter=status]', 'any'); return rows(); })()) === countBefore + 3);
+  check('nothing doubled: 3 rows added in all', (await (async () => { await p.selectOption('[name="filter.status"]', 'any'); return rows(); })()) === countBefore + 3);
   const after = await balance();
   check('balance moves by the 3 new ones only (−68.40 −300.00 −23.17)', Math.round((parseFloat(before.replace(/[$,]/g, '')) - 391.57) * 100) === Math.round(parseFloat(after.replace(/[$,]/g, '')) * 100), `${before} → ${after}`);
   check('register header says when the last import was', (await txt('.sheet-head .sub')).includes('last import Dec 10'));
   check('notice: 3 new and 10 matched not reviewed', (await txt('.dl-notice')).startsWith('3 new and 10 matched from the bank are not reviewed yet.'));
   check('sidebar dot on BofA Checking', (await p.$eval('[data-acct=chk] .dl-dot .sr', (x) => x.textContent)) === ', 13 not reviewed');
   await p.click('.dl-notice [data-imp-show]');
-  check('Show them: Not reviewed filter', (await p.inputValue('[data-filter=status]')) === 'unrev' && (await rows()) === 13);
+  check('Show them: Not reviewed filter', (await p.inputValue('[name="filter.status"]')) === 'unrev' && (await rows()) === 13);
 
   // Reviewing
   await p.click('.register tr[data-id] .dl.new');
@@ -96,14 +100,14 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   const wid = await p.$$eval('.register tbody tr[data-id]', (r) => r.find((x) => x.children[3].textContent.includes('Walgreens')).dataset.id);
   await p.click(`.register tr[data-id="${wid}"] td:nth-child(5)`);
   await p.keyboard.press("Enter");
-  await p.fill('.editing [name=cat]', 'Medical');
-  await p.press('.editing [name=cat]', 'Enter');
+  await p.fill('.editing [name="edit.cat"]', 'Medical');
+  await p.press('.editing [name="edit.cat"]', 'Enter');
   check('editing a download counts as reviewing it', (await rows()) === 11);
   await p.click('.dl-notice [data-imp-reviewed]');
   check('Mark all reviewed clears the notice and the dot', !(await p.$('.dl-notice')) && !(await p.$('[data-acct=chk] .dl-dot')));
   await p.click('.msg [data-undo]');
   check('Undo brings the marks back', (await p.$$('.register .dl')).length === 11);
-  await p.selectOption('[data-filter=status]', 'any');
+  await p.selectOption('[name="filter.status"]', 'any');
 
   // Duplicates
   await choose(fx('bofa-checking.qfx'));
@@ -112,12 +116,19 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await p.click('#form-dlg [type=submit]');
   check('…and no rows added', (await rows()) === countBefore + 3);
 
+  // A file with a date the bank wrote wrongly (here, a letter that isn't ASCII): the rest still reads
+  await drop('odd-date.qfx', fs.readFileSync(fx('bofa-checking.qfx'), 'utf8').replace(/<DTPOSTED>\d+/, '<DTPOSTED>2026120é'));
+  check('a wrongly written date: that line left out and said so, the rest read', (await txt('#form-dlg h2')) === 'Nothing new in this file'
+    && (await txt('#form-dlg header p')).startsWith('All 12 transactions in “odd-date.qfx” are already in BofA Checking. 1 other line couldn’t be read and was left out.'),
+    await txt('#form-dlg header p'));
+  await p.click('#form-dlg [type=submit]');
+
   // Unknown account number: asked once, remembered
   await p.click('[data-acct=visa]');
   await choose(fx('costco-citi-7712.qfx'));
   check('unknown account number: asks which account', (await txt('#form-dlg h2')) === 'Which account is this file for?'
     && (await txt('#form-dlg header p')).includes('account ending in 7712'));
-  check('only open, shown bank and card accounts offered', JSON.stringify(await p.$$eval('#f-acct option', (o) => o.map((x) => x.value))) === '["chk","sav","visa","citi"]');
+  check('only open, shown bank and card accounts offered', JSON.stringify(await p.$$eval('#f-acct option', (o) => o.map((x) => x.value))) === '["chk","sav","visa","citi","new"]');
   await shot('07-which-account');
   await p.selectOption('#f-acct', 'citi');
   await p.click('#form-dlg [type=submit]');
@@ -126,7 +137,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   check('lands in the account it went to', (await txt('h1')) === 'Costco Citi Visa');
   const costco = await row('Costco');
   check('new Costco charge categorised like the last one', !!costco);
-  await p.evaluate(() => { const t = D.accounts.find((a) => a.id === 'citi').txns.find((x) => x.unrev === 'new'); t.fitid = 'moved'; });
+  await p.editBook((D) => { const t = D.accounts.find((a) => a.id === 'citi').txns.find((x) => x.unrev === 'new'); t.fitid = 'moved'; });
   await p.click('[data-acct=chk]');
   await choose(fx('costco-citi-7712.qfx'));
   check('the account number is remembered next time', (await txt('#form-dlg h2')) !== 'Which account is this file for?' && (await txt('#form-dlg h2')).includes('Costco Citi Visa'), await txt('#form-dlg h2'));
@@ -158,7 +169,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await drop('empty.qfx', '<OFX><BANKACCTFROM><ACCTID>4821</BANKACCTFROM><BANKTRANLIST></BANKTRANLIST></OFX>');
   check('a download with no transactions: check the dates', (await txt('#form-dlg h2')) === 'No transactions in this file' && (await txt('#form-dlg header p')).includes('Check the dates'));
   await p.keyboard.press('Enter');
-  await p.evaluate(() => { D.accounts.find((a) => a.id === 'cu').acctNo = '5555'; });
+  await p.editBook((D) => { D.accounts.find((a) => a.id === 'cu').acctNo = '5555'; });
   await drop('cu.qfx', '<OFX><BANKACCTFROM><ACCTID>5555</BANKACCTFROM><STMTTRN><DTPOSTED>20261201<TRNAMT>-5.00<FITID>x1<NAME>FEE</STMTTRN></OFX>');
   check('a closed account: says how to reopen it', (await txt('#form-dlg h2')) === 'This account is closed' && (await txt('#form-dlg header p')).includes('choose Reopen account'));
   await p.keyboard.press('Enter');
@@ -168,6 +179,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
     document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
   await p.waitForSelector('#form-dlg[open] h2');
+  await p.idle();
   check('two files at once: one at a time, please', (await txt('#form-dlg h2')) === 'One file at a time');
   await p.keyboard.press('Enter');
 
@@ -175,7 +187,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await p.click('[data-acct=chk]');
   await choose(fx('costco-citi-7712.qfx'));
   await p.click('[data-imp-undo]');
-  await p.evaluate(() => { for (const t of D.accounts.find((a) => a.id === 'chk').txns) if (t.dl) t.unrev = t.unrev || 'matched'; });
+  await p.editBook((D) => { for (const t of D.accounts.find((a) => a.id === 'chk').txns) if (t.dl) t.unrev = t.unrev || 'matched'; });
   for (const look of ['drawer', 'checkbook']) {
     await p.click(`.seg [data-look=${look}]`);
     for (const [w, h] of [[1280, 800], [1920, 1080]]) {

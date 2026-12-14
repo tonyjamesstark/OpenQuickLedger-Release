@@ -260,9 +260,10 @@ Full list: 02 §6.
       `tools/check_mac_app.py` with tests (`python3 -m unittest discover -s tools`)
 - [ ] First Tauri build passes the checker and runs natively on an Apple Silicon Mac
 - [ ] Run the 02 §7 probe on his copy; write `docs/research/05-real-schema.md`
-- [ ] Phase 1 `qmac-reader`: staging, mapping, validation, QIF/CSV export
-- [ ] Trial import of the QIF into Moneydance (trial version) and GnuCash; record what is lost
-- [ ] Decision gate: C or E (write an ADR in `docs/adr/`)
-- [ ] If E: `/to-spec` the MVP, then `/to-tickets`
-- [ ] Interface design in parallel: `.scratch/interface-design/` (spec and tickets 01–11)
-- [ ] Local database encryption at rest: `.scratch/data-store/issues/01-encrypt-local-db.md`
+- [x] Phase 1 `qmac-reader`: staging, mapping, validation (`crates/qmac-reader`). Not built: QIF/CSV export,
+      which only option C needed. Proving it on his file waits on the copy above.
+- [x] Decision gate: E, in practice. After the first Mac build (PR #2) the user asked for the whole
+      application; ADR 0002 records the stack. The Moneydance/GnuCash trial (option C) was not run.
+- [x] MVP spec and tickets: `.scratch/interface-design/spec.md` and tickets 01–12; build order in
+      `.scratch/full-app/PLAN.md` (steps 1–5 done, the Mac hand checks open)
+- [x] Local database encryption at rest: `.scratch/data-store/issues/01-encrypt-local-db.md`

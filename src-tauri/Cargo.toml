@@ -11,8 +11,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+oql_core = { path = "../crates/core" }
+oql_store = { path = "../crates/store" }
+qmac_reader = { path = "../crates/qmac-reader" }
+serde_json = { workspace = true }
 
-[profile.release]
-lto = true
-codegen-units = 1
-strip = true
+# Printing on the Mac (main.rs mac_print). Same versions wry uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSView", "NSWindow"] }

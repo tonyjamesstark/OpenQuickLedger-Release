@@ -1,0 +1,11 @@
+[package]
+name = "oql_devserver"
+version = "0.1.0"
+description = "Serves ui/ and the Rust controller over HTTP, for the browser walkthroughs"
+license = "GPL-3.0-or-later"
+edition = "2021"
+publish = false
+
+[dependencies]
+oql_core = { path = "../core" }
+serde_json = { workspace = true }

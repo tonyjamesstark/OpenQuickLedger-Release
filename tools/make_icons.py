@@ -1,5 +1,6 @@
 """Draw the app icon (a ruled manila ledger sheet on the steel shell colour) and write the
-sizes Tauri bundles, including the Mac .icns. Pure Python, no image library.
+sizes Tauri bundles: PNGs, the Mac .icns, and an Icon Composer AppIcon.icon that macOS 26
+uses so the icon is not shown inside a grey frame. Pure Python, no image library.
 Run: python3 tools/make_icons.py src-tauri/icons"""
 import struct
 import sys
@@ -18,10 +19,7 @@ def rrect(x, y, x0, y0, x1, y1, r):
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
 
-def colour(x, y):
-    # macOS icon grid: an 824px body centred in 1024, corner radius about 185.
-    if not rrect(x, y, 100, 100, 924, 924, 185):
-        return None
+def sheet(x, y):
     if rrect(x, y, 250, 196, 340, 300, 18):
         return GREEN
     if rrect(x, y, 250, 250, 774, 834, 28):
@@ -33,10 +31,22 @@ def colour(x, y):
             if ly <= y <= ly + 10 and 290 <= x <= 734:
                 return RULE
         return MANILA
-    return STEEL
+    return None
 
 
-def render():
+def colour(x, y):
+    # macOS icon grid: an 824px body centred in 1024, corner radius about 185.
+    if not rrect(x, y, 100, 100, 924, 924, 185):
+        return None
+    return sheet(x, y) or STEEL
+
+
+def sheet_full(x, y):
+    # The sheet alone, scaled from the 824 body to the whole canvas, which macOS 26 masks itself.
+    return sheet(100 + x * 824 / N, 100 + y * 824 / N)
+
+
+def render(colour=colour):
     ss = ((0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75))
     img = []
     for y in range(N):
@@ -76,6 +86,60 @@ def png(img):
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
+def rle(channel):
+    out, i = bytearray(), 0
+    while i < len(channel):
+        run = 1
+        while i + run < len(channel) and run < 130 and channel[i + run] == channel[i]:
+            run += 1
+        if run >= 3:
+            out += bytes((0x80 + run - 3, channel[i]))
+            i += run
+            continue
+        j = i
+        while j < len(channel) and j - i < 128 and not (j + 2 < len(channel) and channel[j] == channel[j + 1] == channel[j + 2]):
+            j += 1
+        out += bytes((j - i - 1,)) + bytes(channel[i:j])
+        i = j
+    return bytes(out)
+
+
+def argb(img):
+    # 16 and 32 px entries as ARGB: PNG in icp4/icp5 shows scrambled inside an app (title bar, DMG).
+    px = [p for row in img for p in row]
+    return b"ARGB" + b"".join(rle([p[k] for p in px]) for k in (3, 0, 1, 2))
+
+
+ICON_JSON = """{
+  "fill" : {
+    "solid" : "srgb:%.5f,%.5f,%.5f,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "sheet.png",
+          "name" : "sheet"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0.5
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}
+""" % tuple(c / 255 for c in STEEL)
+
+
 def main(out):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -83,10 +147,16 @@ def main(out):
     pngs = {s: png(shrink(big, s) if s != N else big) for s in (16, 32, 64, 128, 256, 512, 1024)}
     for name, s in (("32x32.png", 32), ("128x128.png", 128), ("128x128@2x.png", 256), ("icon.png", 512)):
         (out / name).write_bytes(pngs[s])
-    kinds = (("icp4", 16), ("icp5", 32), ("ic11", 32), ("ic12", 64), ("ic07", 128), ("ic13", 256),
+    data = {"ic04": argb(shrink(big, 16)), "ic05": argb(shrink(big, 32))}
+    kinds = (("ic04", 16), ("ic05", 32), ("ic11", 32), ("ic12", 64), ("ic07", 128), ("ic13", 256),
              ("ic08", 256), ("ic14", 512), ("ic09", 512), ("ic10", 1024))
-    body = b"".join(k.encode() + struct.pack(">I", 8 + len(pngs[s])) + pngs[s] for k, s in kinds)
+    blobs = [(k, data.get(k) or pngs[s]) for k, s in kinds]
+    body = b"".join(k.encode() + struct.pack(">I", 8 + len(b)) + b for k, b in blobs)
     (out / "icon.icns").write_bytes(b"icns" + struct.pack(">I", 8 + len(body)) + body)
+    icon = out / "AppIcon.icon"
+    (icon / "Assets").mkdir(parents=True, exist_ok=True)
+    (icon / "Assets" / "sheet.png").write_bytes(png(render(sheet_full)))
+    (icon / "icon.json").write_text(ICON_JSON)
 
 
 if __name__ == "__main__":
