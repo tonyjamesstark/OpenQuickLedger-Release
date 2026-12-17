@@ -39,7 +39,7 @@ and its checklist; each item points at its ticket, which holds the detail. PLAN.
    - [ ] PR build and Mac hand checks
    - [x] All Transactions, built on the new core (all walkthrough 22/22): every account with an Account column,
      its own filters and search; Return, double-click or the account name opens the transaction in its register.
-     ponytail: no editing in place, cleared ticks or right-click menu there yet
+     Editing in place, cleared ticks and the right-click menu came in step 6.
    - [x] Triple code review fixes: register keys with nothing focused (`data-idle-keys`), QFX dates that aren't
      ASCII, sums that can't overflow (`format::total`; typed amounts capped at $99,999,999,999.99), unknown fields
      kept on every type, saved dates checked on load, the dev server survives a panic in one client
@@ -47,6 +47,17 @@ and its checklist; each item points at its ticket, which holds the detail. PLAN.
      no panic, the book loads back and nothing typed reaches the page unescaped (`MONKEY_SCALE=40 cargo test
      --release -p oql_core monkey` for a long run); `tools/walkthroughs.sh` runs every walkthrough against a
      fresh dev server (392/392); e2e 25/25 with a key check in the built app
+   - [x] Coverage (2026-12-14): `tools/coverage.sh [--missing]` measures lines run by `cargo test`, every
+     walkthrough (through an instrumented dev server) and the app e2e (an instrumented debug build). Before: 86.2%
+     from `cargo test` alone; 94.8% counting walkthroughs and e2e. After: 98.1% (7,528 lines, 161 not fully run),
+     tests: core 129, reader 34, store 21, dev server 2; walkthroughs and e2e 457/457. Lines never run, and why:
+     the Mac-only and native-dialog paths in `src-tauri/src/main.rs` (Save and Open dialogs, menu-bar clicks:
+     WebDriver can't reach them; Mac print and the Keychain don't build on Linux); `Store`'s default methods for
+     stores that never lock; the dev server's 500 for a controller panic; `monkey.rs` failure messages; an
+     `unreachable!` and a few no-op match arms and braces. Removed as dead: `open_in_register`'s `edit` flag and a
+     `parse_amount` branch no input reaches. A Quicken amount stored as unreadable text or binary
+     still reads as 0, but the reader's report now fails "Every amount is a number" and setup and import list
+     where (up to five places), so the user can type it (decided 2026-12-16).
 3. Quicken 2017 reader, PLAN.md §5 (front-end independent). Built against synthetic fixtures made from the
    model in `docs/research/quicken-2017-model.md`; proved on the user's file when the developer has a copy.
    - [x] `qmac-reader` crate: reads a private copy (`data` or `catalog`, plus `data-wal`), staging layer (every
@@ -57,6 +68,10 @@ and its checklist; each item points at its ticket, which holds the detail. PLAN.
      and starts the book (`crates/core/src/quicken.rs`; quicken walkthrough 24/24; e2e in the built app).
      After setup, File > Import Quicken 2017 File… adds to the book (step 6).
    - [ ] Prove on the user's real file: run `qmac-read` on a copy, compare balances, settle the status codes
+     2026-12-14, a small file made in Quicken 2017 on the Mac (3 accounts, 4 transactions) against its QMTF export:
+     every account, balance, transaction and category matches. Found and fixed: Quicken stores a date at 12:00 UTC
+     (it read as the next day, so reports to today left it out); category type ZTAG.ZTYPE (2 income, 1 expense,
+     0 transfer) now marks income for reports. Still open: the status codes (all four were 0/80, uncleared).
 4. Store: `.scratch/data-store/issues/01-encrypt-local-db.md` (SQLCipher, Keychain key, recovery key, backups)
    - [x] Replace book.json with the SQLCipher store (`crates/store`), behind the core `Store` trait
    - [x] Encryption checklist in the ticket (e2e on the built app; overhead in `store-plan.md`)
@@ -87,3 +102,4 @@ and its checklist; each item points at its ticket, which holds the detail. PLAN.
 
 - `ui/checks/*-walkthrough.js` (setup without `?sample`), `node src-tauri/e2e/app-e2e.js`, `cargo test`,
   `cargo build --release`, then a PR build and the Mac hand checks listed in each ticket.
+- `tools/coverage.sh --missing` (cargo-llvm-cov) for the lines no test runs.

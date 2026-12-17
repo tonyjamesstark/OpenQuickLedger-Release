@@ -47,17 +47,13 @@ fn focus_row(s: &mut Session) {
     }
 }
 
-/// Opens the transaction's register with it selected, and for editing when `edit`.
-pub fn open_in_register(s: &mut Session, id: i64, edit: bool) {
+/// Opens the transaction's register with it selected.
+pub fn open_in_register(s: &mut Session, id: i64) {
     let Some(acct) = owner(s, id) else { return };
     register::open_account(s, &acct);
     s.ui.sel = Some(id);
-    if edit {
-        register::start_edit(s, Some(id));
-    } else {
-        s.focus_row();
-        s.reply().reveal = Some(format!(".register tr[data-id=\"{id}\"]"));
-    }
+    s.focus_row();
+    s.reply().reveal = Some(format!(".register tr[data-id=\"{id}\"]"));
 }
 
 /// Makes the picked transaction the register's too, so the register's code acts on it.
@@ -121,7 +117,7 @@ pub fn handle(s: &mut Session, i: &Intent, req: &Request) -> bool {
         Intent::Edit { id: None } => true,
         Intent::GoTo { id } => {
             if !s.blocked_by_edit() {
-                open_in_register(s, *id, false);
+                open_in_register(s, *id);
             }
             true
         }
@@ -368,5 +364,40 @@ mod tests {
         assert_eq!(s.ui.all_filters.status, "any");
         s.ui.all_filters.q = "kroger".into();
         assert!(super::visible(&s).iter().all(|(_, t)| t.payee.to_lowercase().contains("kroger")));
+    }
+
+    #[test]
+    fn while_a_row_is_open_for_editing_other_rows_wait() {
+        let mut s = sample();
+        let vis = all(&mut s);
+        let open_row = |s: &crate::controller::Session| s.ui.edit.as_ref().and_then(|e| e.id);
+        let (_, first) = vis.iter().find(|(a, _)| !s.book.acct(a).unwrap().closed).cloned().unwrap();
+        go(&mut s, Intent::Select { id: first });
+        go(&mut s, Intent::Edit { id: Some(first) });
+        assert_eq!(open_row(&s), Some(first));
+        let other = vis.iter().map(|(_, t)| *t).find(|&t| t != first).unwrap();
+        go(&mut s, Intent::Edit { id: Some(other) });
+        go(&mut s, Intent::Move { step: 1 });
+        go(&mut s, Intent::Edit { id: None });
+        assert_eq!((open_row(&s), s.ui.all_sel), (Some(first), Some(first)));
+    }
+
+    #[test]
+    fn an_unknown_column_doesnt_change_the_sort() {
+        let mut s = sample();
+        all(&mut s);
+        let sort = s.ui.all_sort.clone();
+        go(&mut s, Intent::Sort { col: "colour".into() });
+        assert_eq!(s.ui.all_sort, sort);
+    }
+
+    #[test]
+    fn with_no_transactions_it_says_where_to_type_one() {
+        let mut s = sample();
+        for a in &mut s.book.accounts {
+            a.txns.clear();
+        }
+        go(&mut s, Intent::Open { view: View::All });
+        assert!(super::regions(&s).iter().any(|(_, h)| h.contains("No transactions yet. Open an account on the left to type one in.")));
     }
 }

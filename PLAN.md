@@ -78,7 +78,9 @@ first, and the build-or-buy decision waits until it works on his real file.
 ## 4. Phase 0: facts from the user's Mac (no code)
 
 - [x] Why: preparing for the macOS 28 Rosetta removal; it still works today
-- [ ] Mac model, Intel or Apple Silicon, macOS version
+- [x] Mac model: 13-inch MacBook Pro 2020, Intel Core i5, macOS Tahoe 26.7.3 (2026-12-14). Intel, so
+      Quicken 2017 runs without Rosetta and the macOS 28 removal doesn't touch it on this Mac; it does on
+      his next one, which will be Apple Silicon (macOS 26 is the last for Intel).
 - [ ] Copy of his `.quicken2017` bundle, made with Quicken closed, or simply his newest
       `.quicken2017backup` from the Automatic Backup folder (05 §1). If the file has a password,
       remove it first (File > Set File Password… > Remove Password): 2017 encrypts passworded
@@ -258,7 +260,7 @@ Full list: 02 §6.
 - [ ] Phase 0 facts from the user's Mac (§4)
 - [x] Mac target decided: universal, ad-hoc signed, macOS 26 Tahoe+ (ADR 0001, amended); build checker
       `tools/check_mac_app.py` with tests (`python3 -m unittest discover -s tools`)
-- [ ] First Tauri build passes the checker and runs natively on an Apple Silicon Mac
+- [ ] First Tauri build passes the checker and runs natively on his Mac (Intel; CI also launches it on Apple Silicon)
 - [ ] Run the 02 §7 probe on his copy; write `docs/research/05-real-schema.md`
 - [x] Phase 1 `qmac-reader`: staging, mapping, validation (`crates/qmac-reader`). Not built: QIF/CSV export,
       which only option C needed. Proving it on his file waits on the copy above.

@@ -28,7 +28,7 @@ pub fn handle(s: &mut Session, i: &Intent, req: &Request) -> bool {
         }
         Intent::GoTo { id } => {
             if !s.blocked_by_edit() {
-                crate::all::open_in_register(s, *id, false);
+                crate::all::open_in_register(s, *id);
             }
         }
         Intent::Select { id } => {
@@ -784,5 +784,135 @@ mod tests {
         let mut s = sample();
         let r = with(&mut s, Intent::DateKey { key: "m".into(), field: "edit.date".into() }, &[("edit.date", "12/10/2026")]);
         assert_eq!(r.values.get("edit.date").map(String::as_str), Some("12/1/2026"));
+    }
+
+    fn plain_row(s: &crate::controller::Session) -> i64 {
+        s.cur().unwrap().txns.iter().rev().find(|t| t.clr.is_empty() && t.split.is_none() && t.link.is_none()).unwrap().id
+    }
+
+    #[test]
+    fn duplicate_makes_an_uncleared_copy_on_the_same_date_and_opens_it() {
+        let mut s = sample();
+        let id = s.cur().unwrap().txns.iter().rev().find(|t| t.clr == "R" && t.split.is_none() && t.link.is_none()).unwrap().id;
+        let t = s.cur().unwrap().txn(id).unwrap().clone();
+        go(&mut s, Intent::Select { id });
+        go(&mut s, Intent::Duplicate);
+        let e = s.ui.edit.as_ref().expect("the copy opens for editing");
+        let copy = s.cur().unwrap().txn(e.id.unwrap()).unwrap();
+        assert_ne!(copy.id, id);
+        assert_eq!((copy.date.as_str(), copy.payee.as_str(), copy.amt, copy.clr.as_str()), (t.date.as_str(), t.payee.as_str(), t.amt, ""));
+        go(&mut s, Intent::Duplicate);
+        assert_eq!(s.cur().unwrap().txns.iter().filter(|x| x.payee == t.payee && x.date == t.date).count(), 2, "not while editing");
+    }
+
+    #[test]
+    fn a_closed_account_refuses_changes_until_reopened() {
+        let mut s = sample();
+        go(&mut s, Intent::OpenAccount { id: "cu".into() });
+        let id = s.cur().unwrap().txns[0].id;
+        let n = s.cur().unwrap().txns.len();
+        go(&mut s, Intent::Select { id });
+        go(&mut s, Intent::Duplicate);
+        assert_eq!(s.cur().unwrap().txns.len(), n);
+        go(&mut s, Intent::Edit { id: None });
+        assert!(s.ui.edit.is_none());
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "This account is closed. Click Reopen account above to make changes.");
+        go(&mut s, Intent::Reopen);
+        assert!(!s.cur().unwrap().closed);
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Credit Union Checking is open again.");
+        go(&mut s, Intent::Undo);
+        assert!(s.cur().unwrap().closed);
+    }
+
+    #[test]
+    fn editing_a_row_that_is_gone_does_nothing() {
+        let mut s = sample();
+        go(&mut s, Intent::Edit { id: Some(999_999) });
+        assert!(s.ui.edit.is_none());
+    }
+
+    #[test]
+    fn saving_refuses_each_kind_of_mistake_in_plain_words() {
+        let mut s = sample();
+        go(&mut s, Intent::Edit { id: None });
+        let cases = [
+            (vec![("edit.payee", " "), ("edit.out", "5")], "Type who the payee is.", Some("edit.payee")),
+            (vec![("edit.payee", "Shop"), ("edit.out", ""), ("edit.in", "five")], "Type the deposit as a number", Some("edit.in")),
+            (vec![("edit.out", "5"), ("edit.in", "6")], "Use either Payment or Deposit, not both.", Some("edit.out")),
+            (vec![("edit.in", ""), ("edit.cat", "Transfer: Credit Union Checking")], "Credit Union Checking is closed. Reopen it first", Some("edit.cat")),
+        ];
+        for (fields, msg, field) in cases {
+            let r = with(&mut s, Intent::SaveEdit, &fields);
+            let e = s.ui.edit.as_ref().expect("still editing");
+            assert!(e.error.starts_with(msg), "{}", e.error);
+            assert_eq!(r.invalid.as_deref(), field);
+        }
+    }
+
+    #[test]
+    fn split_lines_that_dont_add_up_to_the_amount_are_refused() {
+        let mut s = sample();
+        go(&mut s, Intent::Edit { id: None });
+        with(&mut s, Intent::OpenSplit { id: None }, &[("edit.payee", "Target"), ("edit.out", "30.00")]);
+        with(&mut s, Intent::SplitDone, &[("split.0.cat", "Groceries"), ("split.0.amt", "10.00"), ("split.1.cat", "Household"), ("split.1.amt", "20.00")]);
+        with(&mut s, Intent::SaveEdit, &[("edit.out", "35.00")]);
+        assert_eq!(s.ui.edit.as_ref().unwrap().error, "The split lines add up to 30.00, but the amount is 35.00. Open Split… to fix it.");
+    }
+
+    #[test]
+    fn a_split_left_with_one_line_becomes_a_plain_category() {
+        let mut s = sample();
+        go(&mut s, Intent::Edit { id: None });
+        with(&mut s, Intent::OpenSplit { id: None }, &[("edit.payee", "Target"), ("edit.out", "30.00")]);
+        with(&mut s, Intent::SplitDone, &[("split.0.cat", "Groceries"), ("split.0.amt", "30.00")]);
+        let d = &s.ui.edit.as_ref().unwrap().draft;
+        assert!(d.split.is_none());
+        assert_eq!((d.cat.as_str(), d.out.as_str()), ("Groceries", "30.00"));
+    }
+
+    #[test]
+    fn the_split_window_removes_lines_but_never_the_last_and_holds_undo() {
+        let mut s = sample();
+        go(&mut s, Intent::Edit { id: None });
+        with(&mut s, Intent::OpenSplit { id: None }, &[("edit.payee", "Target"), ("edit.out", "30.00")]);
+        let n = s.ui.split.as_ref().unwrap().lines.len();
+        go(&mut s, Intent::SplitRemoveLine { n: 99 });
+        assert_eq!(s.ui.split.as_ref().unwrap().lines.len(), n);
+        for _ in 0..n {
+            go(&mut s, Intent::SplitRemoveLine { n: 0 });
+        }
+        assert_eq!(s.ui.split.as_ref().unwrap().lines.len(), 1);
+        let book = s.book_json();
+        go(&mut s, Intent::Undo);
+        go(&mut s, Intent::Redo);
+        assert!(s.ui.split.is_some());
+        assert_eq!(s.book_json(), book);
+    }
+
+    #[test]
+    fn deleting_a_split_with_two_transfer_lines_says_both_legs_went() {
+        let mut s = sample();
+        go(&mut s, Intent::Edit { id: None });
+        with(&mut s, Intent::OpenSplit { id: None }, &[("edit.payee", "Moving money"), ("edit.out", "300.00")]);
+        with(&mut s, Intent::SplitDone, &[("split.0.cat", "Transfer: BofA Savings"), ("split.0.amt", "100.00"),
+            ("split.1.cat", "Transfer: BofA Visa"), ("split.1.amt", "200.00")]);
+        go(&mut s, Intent::SaveEdit);
+        let id = s.ui.sel.unwrap();
+        go(&mut s, Intent::Select { id });
+        go(&mut s, Intent::Delete);
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Deleted “Moving money”, 300.00, and its 2 transfers in other accounts.");
+    }
+
+    #[test]
+    fn mark_reviewed_with_nothing_new_says_so() {
+        let mut s = sample();
+        for a in &mut s.book.accounts {
+            for t in &mut a.txns {
+                t.unrev = None;
+            }
+        }
+        let id = plain_row(&s);
+        go(&mut s, Intent::Review { id: Some(id) });
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Everything from the bank has been reviewed.");
     }
 }

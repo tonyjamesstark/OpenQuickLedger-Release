@@ -41,4 +41,11 @@ mod tests {
         assert_eq!(repeat("FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO"), None);
         assert_eq!(repeat(""), None);
     }
+
+    #[test]
+    fn twice_a_year_and_every_twelve_months_are_named_plainly() {
+        assert_eq!(repeat("FREQ=MONTHLY;INTERVAL=6").as_deref(), Some("semiannual"));
+        assert_eq!(repeat("FREQ=MONTHLY;INTERVAL=12").as_deref(), Some("yearly"));
+        assert_eq!(repeat("FREQ=MONTHLY;INTERVAL=4"), None);
+    }
 }

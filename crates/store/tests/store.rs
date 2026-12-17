@@ -151,3 +151,98 @@ fn a_book_json_from_before_becomes_the_encrypted_store() {
     assert_eq!(book(store(&d, &kc).open().unwrap()), r#"{"from":"before"}"#);
     assert_eq!(plain_read(&d.join("book.db")).unwrap_err(), "file is not a database");
 }
+
+#[test]
+fn a_book_keys_file_that_cannot_be_read_is_an_error_not_a_missing_one() {
+    let d = dir("keys-unreadable");
+    let kc = MemKeychain::default();
+    let mut s = store(&d, &kc);
+    s.open().unwrap();
+    s.save("{}").unwrap();
+    std::fs::create_dir(d.join("book.keys")).unwrap();
+    assert!(s.keys().is_err(), "a folder where book.keys should be is not 'no keys yet'");
+    let e = store(&d, &MemKeychain::default()).open().err().unwrap();
+    assert!(!e.contains("no recovery key was made"), "{e}");
+}
+
+#[test]
+fn a_backups_path_that_is_a_file_is_reported() {
+    let d = dir("backups-file");
+    let mut s = store(&d, &MemKeychain::default());
+    s.open().unwrap();
+    s.save("{}").unwrap();
+    std::fs::write(d.join("backups"), "not a folder").unwrap();
+    assert!(s.backups().is_err());
+    assert!(s.set_recovery(REC).is_err(), "keys are not reported written when the backups can't be listed");
+}
+
+#[test]
+fn a_damaged_book_table_is_reported_instead_of_opening_empty() {
+    let d = dir("damaged-doc");
+    let kc = MemKeychain::default();
+    let mut s = store(&d, &kc);
+    s.open().unwrap();
+    s.save(r#"{"a":1}"#).unwrap();
+    drop(s);
+    let c = oql_store::connect(&d.join("book.db"), &kc.get_key().unwrap(), false).unwrap();
+    c.execute_batch("DROP TABLE doc; CREATE TABLE doc (id INTEGER)").unwrap();
+    drop(c);
+    let e = store(&d, &kc).open().err().unwrap();
+    assert!(e.contains("json"), "{e}");
+}
+
+#[test]
+fn a_key_already_in_the_keychain_is_used_for_a_new_book() {
+    let d = dir("preset-key");
+    let kc = MemKeychain::default();
+    let key = oql_store::wrap::random::<32>();
+    oql_store::keychain::Keychain::set(&kc, &key).unwrap();
+    let mut s = store(&d, &kc);
+    assert!(matches!(s.open().unwrap(), Opened::Fresh));
+    s.save("{}").unwrap();
+    assert_eq!(kc.get_key(), Some(key), "the key was not replaced");
+    assert_eq!(book(store(&d, &kc).open().unwrap()), "{}");
+}
+
+#[test]
+fn a_keychain_key_that_does_not_open_the_book_leaves_it_locked() {
+    let d = dir("wrong-key");
+    let kc = MemKeychain::default();
+    let mut s = store(&d, &kc);
+    s.open().unwrap();
+    s.save("{}").unwrap();
+    s.set_recovery(REC).unwrap();
+    s.set_password(Some("maple street")).unwrap();
+    drop(s);
+    oql_store::keychain::Keychain::set(&kc, &oql_store::wrap::random::<32>()).unwrap();
+    let mut s = store(&d, &kc);
+    assert!(matches!(s.open().unwrap(), Opened::Locked(Lock::Password)));
+    assert_eq!(s.unlock(Secret::Password("maple street")).unwrap(), "{}");
+}
+
+#[test]
+fn unlocking_a_file_that_holds_no_accounts_says_so() {
+    let d = dir("empty-doc");
+    let kc = MemKeychain::default();
+    let mut s = store(&d, &kc);
+    s.open().unwrap();
+    s.save("{}").unwrap();
+    s.set_recovery(REC).unwrap();
+    drop(s);
+    let c = oql_store::connect(&d.join("book.db"), &kc.get_key().unwrap(), false).unwrap();
+    c.execute("DELETE FROM doc", []).unwrap();
+    drop(c);
+    let mut s = store(&d, &MemKeychain::default());
+    assert!(matches!(s.open().unwrap(), Opened::Locked(Lock::NoKey)));
+    assert_eq!(s.unlock(Secret::Recovery(REC)).unwrap_err(), Refused::Failed("the file holds no accounts".into()));
+}
+
+#[test]
+fn a_key_file_that_is_really_a_folder_is_an_error_to_read_and_to_delete() {
+    use oql_store::keychain::{FileKeychain, Keychain};
+    let d = dir("keychain-folder");
+    std::fs::create_dir_all(d.join("keychain")).unwrap();
+    let kc = FileKeychain(d.join("keychain"));
+    assert!(kc.get().is_err());
+    assert!(kc.delete().is_err());
+}

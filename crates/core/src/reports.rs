@@ -180,16 +180,23 @@ struct Ln<'a> {
     a: &'a Account,
     cat: String,
     amt: i64,
+    inc: bool,
 }
 
 impl Ln<'_> {
     fn income(&self) -> bool {
-        let rest = self.cat.strip_prefix("Income");
-        rest.is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_')) || (self.cat == "No category" && self.amt > 0)
+        self.inc
     }
 }
 
-fn lines<'a>((from, to): &(String, String), accts: &[&'a Account]) -> Vec<Ln<'a>> {
+/// Income: a category Quicken filed as income, a name starting "Income", or money in with no real category.
+fn is_income(cat: &str, amt: i64, income: &[String]) -> bool {
+    let rest = cat.strip_prefix("Income");
+    income.iter().any(|c| c == cat) || rest.is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+        || (matches!(cat, "No category" | "Uncategorized") && amt > 0)
+}
+
+fn lines<'a>((from, to): &(String, String), accts: &[&'a Account], income: &[String]) -> Vec<Ln<'a>> {
     let mut out = vec![];
     for a in accts {
         for t in &a.txns {
@@ -204,7 +211,8 @@ fn lines<'a>((from, to): &(String, String), accts: &[&'a Account]) -> Vec<Ln<'a>
                 if is_xfer(cat) {
                     continue;
                 }
-                out.push(Ln { t, a, cat: if cat.is_empty() { "No category".into() } else { cat.into() }, amt });
+                let cat = if cat.is_empty() { "No category" } else { cat };
+                out.push(Ln { t, a, cat: cat.into(), amt, inc: is_income(cat, amt, income) });
             }
         }
     }
@@ -427,8 +435,8 @@ fn worth(s: &Session, r: &(String, String)) -> Body {
         axis_label(&p.m, years && (&p.m[5..7] == "01" || i == 0)))).collect();
     let chart = format!("<figure class=\"chart line\" aria-hidden=\"true\"><div class=\"plot\">\n      {grid}\n      \
         <svg viewBox=\"0 0 100 100\" preserveAspectRatio=\"none\"><polyline points=\"{}\"/></svg>\n      {dots}\n      <div class=\"xls\">{xls}</div>\n    \
-        </div><figcaption class=\"legend\"><span class=\"scale\">Axis starts at {}, not zero, so changes are visible</span></figcaption></figure>",
-        line.join(" "), round_label(y0));
+        </div><figcaption class=\"legend\">{}</figcaption></figure>",
+        line.join(" "), if y0 > 0.0 { format!("<span class=\"scale\">Axis starts at {}, not zero, so changes are visible</span>", round_label(y0)) } else { String::new() });
     let rows: String = pts.iter().enumerate().map(|(i, p)| format!(
         "<tr><td>{}</td>\n    <td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num strong\">{}</td>\n    <td class=\"num\">{}</td></tr>",
         if p.d == t { format!("Today ({})", day_name(&p.d, t)) } else { day_name(&p.d, t) }, plain(p.own), plain(p.owe), plain(p.net),
@@ -478,7 +486,7 @@ fn txns(s: &Session, ls: Vec<Ln>) -> Body {
 fn list(s: &Session) -> String {
     let t = s.today.as_str();
     let all: Vec<&Account> = s.book.accounts.iter().collect();
-    let ls = lines(&(format!("{}-01-01", &t[..4]), t.into()), &all);
+    let ls = lines(&(format!("{}-01-01", &t[..4]), t.into()), &all, &s.book.income);
     let spent = total(ls.iter().filter(|l| !l.income()).map(|l| -l.amt));
     let got = total(ls.iter().filter(|l| l.income()).map(|l| l.amt));
     let items: String = REPORTS.iter().map(|(id, name, desc)| {
@@ -502,7 +510,7 @@ pub fn sheet(s: &Session, msg: &str) -> String {
     let t = s.today.as_str();
     let rg = range(r, t);
     let accts = accounts(s);
-    let ls = lines(&rg, &accts);
+    let ls = lines(&rg, &accts, &s.book.income);
     let start = accts.iter().flat_map(|a| a.txns.iter().map(|x| x.date.as_str())).min();
     let none = if id == "worth" && r.drill.is_none() {
         start.is_none_or(|st| rg.1.as_str() < st)
@@ -566,7 +574,7 @@ pub fn sheet(s: &Session, msg: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::controller::tests::{go, sample};
+    use crate::controller::tests::{go, sample, with};
     use crate::controller::{Intent, View};
 
     #[test]
@@ -581,6 +589,16 @@ mod tests {
     }
 
     #[test]
+    fn income_is_quickens_income_categories_and_money_in_with_no_category() {
+        use super::is_income;
+        let inc = vec!["Business Income".to_string(), "Personal Income: Paycheck".to_string()];
+        assert!(is_income("Business Income", 5000, &inc) && is_income("Personal Income: Paycheck", 5000, &inc));
+        assert!(is_income("Income: Pension", 5000, &[]), "the sample book's names");
+        assert!(is_income("Uncategorized", 100_000, &inc) && is_income("No category", 1, &inc));
+        assert!(!is_income("Uncategorized", -100, &inc) && !is_income("Incomes", 5000, &inc) && !is_income("Groceries", 5000, &inc));
+    }
+
+    #[test]
     fn a_from_date_after_the_to_date_is_refused() {
         let mut s = sample();
         go(&mut s, Intent::RepOpen { id: "cat".into() });
@@ -591,5 +609,54 @@ mod tests {
         super::set(&mut s, "from", "7/1/2026");
         assert!(s.ui.rep.err.starts_with("The From date is after"));
         assert_eq!(s.ui.rep.from, "2026-01-01");
+    }
+
+    #[test]
+    fn print_asks_for_a_report_first_and_an_unknown_report_opens_nothing() {
+        let mut s = sample();
+        let r = go(&mut s, Intent::Menu { id: "print".into() });
+        assert!(!r.print);
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Open a report first, then print it.");
+        go(&mut s, Intent::Menu { id: "rep-horoscope".into() });
+        assert_ne!(s.ui.view, View::Reports);
+        go(&mut s, Intent::Menu { id: "rep-cat".into() });
+        assert!(go(&mut s, Intent::Menu { id: "print".into() }).print);
+    }
+
+    #[test]
+    fn a_setting_the_report_doesnt_have_changes_nothing() {
+        let mut s = sample();
+        go(&mut s, Intent::Menu { id: "rep-cat".into() });
+        let html = super::sheet(&s, "");
+        with(&mut s, Intent::RepSet { key: "colour".into() }, &[("rep.colour", "blue")]);
+        assert_eq!(super::sheet(&s, ""), html);
+    }
+
+    #[test]
+    fn shares_round_and_a_sliver_shows_as_under_one_percent() {
+        assert_eq!(super::share(250, 1000), "25%");
+        assert_eq!(super::share(1, 1000), "&lt;1%");
+        assert_eq!(super::share(5, 0), "");
+    }
+
+    #[test]
+    fn net_worth_with_no_accounts_just_says_net_worth() {
+        let mut s = sample();
+        s.book.accounts.clear();
+        go(&mut s, Intent::Menu { id: "rep-worth".into() });
+        assert!(super::sheet(&s, "").contains("<span>Net worth</span>"));
+    }
+
+    #[test]
+    fn drilling_into_a_category_lists_only_its_spending() {
+        let mut s = sample();
+        go(&mut s, Intent::Menu { id: "rep-cat".into() });
+        go(&mut s, Intent::RepDrill { kind: "cat".into(), value: "Groceries".into() });
+        let html = super::sheet(&s, "");
+        assert!(html.contains("Groceries: transactions"), "{html}");
+        let rows = html.matches("<tr").count();
+        let groceries = html.matches(">Groceries<").count();
+        assert!(groceries > 0 && rows > groceries, "{html}");
+        assert!(!html.contains(">Dining<") && !html.contains(">Utilities: Water<"));
     }
 }

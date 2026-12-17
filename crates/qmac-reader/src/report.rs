@@ -48,10 +48,12 @@ pub fn validate(q: &Quicken, seen: Seen) -> Report {
     }
     let unpaired = seen.unpaired.iter().map(|(a, d, amt)| format!("{a}, {d}, {}", money(*amt))).collect();
     let sub_cent = seen.sub_cent.iter().map(|(w, raw)| format!("{w}: {raw}")).collect();
+    let unreadable = seen.unreadable.iter().map(|(w, raw)| format!("{w}: {raw}")).collect();
     let checks = vec![
         Check { name: "Split lines add up to their transaction".into(), ok: splits.is_empty(), detail: splits },
         Check { name: "Every transfer has its other side".into(), ok: seen.unpaired.is_empty(), detail: unpaired },
         Check { name: "No amount smaller than a cent".into(), ok: seen.sub_cent.is_empty(), detail: sub_cent },
+        Check { name: "Every amount is a number".into(), ok: seen.unreadable.is_empty(), detail: unreadable },
         Check { name: "Every repeating bill's rule is one the app follows".into(), ok: seen.rrules.is_empty(),
             detail: seen.rrules.clone() },
     ];

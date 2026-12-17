@@ -13,7 +13,8 @@ if (!process.env.DISPLAY) {
   process.exit(r.status ?? 1);
 }
 
-const APP = path.resolve(__dirname, '../../target/release/openquickledger');
+// OQL_APP picks another build, such as the instrumented one tools/coverage.sh makes.
+const APP = process.env.OQL_APP || path.resolve(__dirname, '../../target/release/openquickledger');
 const PORT = 4444;
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'oql-e2e-'));

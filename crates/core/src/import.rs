@@ -695,4 +695,63 @@ mod tests {
         go(&mut s, Intent::FileChosen { name: "a".into(), text: "".into(), more: true });
         assert_eq!(title(&s), "One file at a time");
     }
+
+    #[test]
+    fn csv_quotes_blank_lines_and_the_beginning_balance_row_are_read_as_a_bank_means_them() {
+        let t = "Date,Description,Amount,Running Bal.\n\n12/01/2026,Beginning balance as of 12/01/2026,,100.00\n\
+            12/02/2026,\"JOE'S \"\"BEST\"\" PIZZA, MAIN ST\",-5.00,95.00\n";
+        let p = parse_csv(t, "2026-12-10").unwrap();
+        assert_eq!(p.rows.len(), 1);
+        assert_eq!((p.rows[0].text.as_str(), p.rows[0].amt), ("JOE'S \"BEST\" PIZZA, MAIN ST", -500));
+    }
+
+    #[test]
+    fn a_store_number_after_a_spaced_hash_is_cut_from_the_payee() {
+        let s = sample();
+        assert_eq!(clean_payee(&s, "ACE HARDWARE #  0457 SPRINGFIELD"), "Ace Hardware");
+    }
+
+    #[test]
+    fn a_download_that_pays_a_one_time_bill_takes_its_payee_and_category_and_ends_it() {
+        let mut s = sample();
+        let rid = s.book.next_id();
+        s.book.reminders.push(crate::model::Reminder { id: rid, payee: "Dr. Okafor".into(), amt: -12000, acct: "chk".into(),
+            cat: "Medical".into(), repeat: "once".into(), next: "2026-12-08".into(), split: None, extra: Default::default() });
+        let p = Parsed { acct_no: String::new(), ty: None, ledger: None, bad: 0,
+            rows: vec![Row { date: "2026-12-09".into(), amt: -12000, text: "DR OKAFOR CLINIC".into(), num: String::new(), fitid: "X1".into() }] };
+        let res = merge_rows(&mut s, "chk", &p);
+        assert_eq!(res.bills, [("Dr. Okafor".to_string(), None)]);
+        assert!(s.book.reminders.iter().all(|r| r.id != rid));
+        let t = s.book.acct("chk").unwrap().txns.iter().find(|t| t.fitid.as_deref() == Some("X1")).unwrap();
+        assert_eq!((t.payee.as_str(), t.cat.as_str()), ("Dr. Okafor", "Medical"));
+    }
+
+    #[test]
+    fn a_file_dropped_while_editing_waits_and_unreadable_rows_are_named() {
+        let mut s = sample();
+        go(&mut s, Intent::Edit { id: None });
+        choose(&mut s, "bofa-checking.qfx", QFX);
+        assert!(s.ui.msg.as_ref().unwrap().text.ends_with("Then drop the file again."));
+        assert_eq!(title(&s), "");
+        go(&mut s, Intent::CancelEdit);
+        choose(&mut s, "bank.csv", "Date,Description,Amount\nyesterday,Coffee,-3.00\n");
+        assert_eq!(title(&s), "No transactions in this file");
+        let Some(Form { kind: FormKind::Import(ImportForm::Error { text, .. }), .. }) = &s.ui.form else { panic!() };
+        assert!(text.starts_with("None of the transactions in “bank.csv” could be read."), "{text}");
+    }
+
+    #[test]
+    fn the_summary_counts_what_has_no_category() {
+        let mut s = sample();
+        go(&mut s, Intent::OpenAccount { id: "chk".into() });
+        choose(&mut s, "bank.csv", "Date,Description,Amount\n12/09/2026,ZQXV UNKNOWN 1,-3.00\n12/09/2026,QQQZ UNKNOWN 2,-4.00\n");
+        assert_eq!(title(&s), "account", "a spreadsheet has no account number, so it asks which account");
+        with(&mut s, Intent::FormSubmit, &[("form.acct", "chk")]);
+        let t = title(&s);
+        assert!(t.contains("2 have no category yet."), "{t}");
+        go(&mut s, Intent::Undo);
+        choose(&mut s, "bank.csv", "Date,Description,Amount\n12/09/2026,ZQXV UNKNOWN 1,-3.00\n");
+        with(&mut s, Intent::FormSubmit, &[("form.acct", "chk")]);
+        assert!(title(&s).contains("One has no category yet."), "{}", title(&s));
+    }
 }

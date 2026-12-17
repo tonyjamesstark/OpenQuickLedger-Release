@@ -15,7 +15,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oql-quicken-'));
 const bundle = path.join(dir, 'Home & Family.quicken2017');
-execFileSync(path.join(__dirname, '..', '..', 'target', 'debug', 'qmac-fixture'), [bundle]);
+execFileSync(path.join(process.env.CARGO_TARGET_DIR || path.join(__dirname, '..', '..', 'target'), 'debug', 'qmac-fixture'), [bundle]);
 const files = () => fs.readdirSync(bundle).map((n) => [n, fs.readFileSync(path.join(bundle, n)).toString('base64')]);
 const before = JSON.stringify(files());
 

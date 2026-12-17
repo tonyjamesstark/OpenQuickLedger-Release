@@ -25,11 +25,19 @@ pub fn read_into(book: &mut Book, path: &str) -> Result<Vec<String>, String> {
 
 /// Reads the file, with notes on what its own checks found.
 fn read(path: &str) -> Result<(Quicken, Vec<String>), String> {
-    let (q, report) = qmac_reader::read(Path::new(path)).map_err(|e| match e {
+    let (q, report) = qmac_reader::read(Path::new(path)).map_err(why)?;
+    Ok((q, notes(&report)))
+}
+
+fn why(e: ReadError) -> String {
+    match e {
         ReadError::Missing => "There’s no Quicken file there. Choose the file whose name ends in .quicken2017.".to_string(),
         ReadError::NotQuicken => "That isn’t a Quicken 2017 file, or it has a password. If it has one, turn the password off in Quicken 2017, quit Quicken, then choose the file again.".to_string(),
         ReadError::Unreadable(why) => format!("Couldn’t read that file ({why}). Quit Quicken 2017 if it is open, then choose the file again."),
-    })?;
+    }
+}
+
+fn notes(report: &qmac_reader::Report) -> Vec<String> {
     let mut notes = vec![];
     let splits = report.checks.first().map_or(0, |c| c.detail.len());
     if splits > 0 {
@@ -46,19 +54,26 @@ fn read(path: &str) -> Result<(Quicken, Vec<String>), String> {
         notes.push(format!("{} had a part smaller than a cent and {} rounded to the nearest cent.",
             count(sub_cent, "amount", "amounts"), if sub_cent == 1 { "was" } else { "were" }));
     }
-    Ok((q, notes))
+    let unreadable = &report.seen.unreadable;
+    if !unreadable.is_empty() {
+        let at: Vec<&str> = unreadable.iter().take(5).map(|(w, _)| w.as_str()).collect();
+        notes.push(format!("{} couldn’t be read and came in as 0.00. Type the right {} from Quicken: {}{}.",
+            count(unreadable.len(), "amount", "amounts"), if unreadable.len() == 1 { "one" } else { "ones" },
+            at.join("; "), if unreadable.len() > 5 { format!("; and {} more", unreadable.len() - 5) } else { String::new() }));
+    }
+    notes
 }
 
 /// File > Import Quicken 2017 File… after setup: adds the file to the book as one undoable step and shows what came in.
 pub fn chosen(s: &mut Session, path: &str) {
-    let (q, mut notes) = match read(path) {
+    let (q, notes) = match read(path) {
         Ok(r) => r,
         Err(why) => return crate::import::open(s, ImportForm::Error { title: "Couldn’t bring in that file".into(), text: esc(&why) }),
     };
     let file = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     s.push_undo(&format!("bringing in “{file}”"));
     let mut items = add_to_book(&q, &mut s.book);
-    items.append(&mut notes);
+    items.extend(notes.iter().map(|n| esc(n)));
     crate::import::open(s, ImportForm::Quicken { file, items });
 }
 
@@ -206,6 +221,11 @@ pub fn add_to_book(q: &Quicken, book: &mut Book) -> Vec<String> {
     for c in fresh.categories {
         if !book.categories.contains(&c) {
             book.categories.push(c);
+        }
+    }
+    for c in fresh.income {
+        if !book.income.contains(&c) {
+            book.income.push(c);
         }
     }
     items
@@ -361,6 +381,7 @@ pub fn to_book(q: &Quicken, book: &mut Book) -> Vec<String> {
     if !cats.is_empty() {
         book.categories = cats.into_iter().collect();
     }
+    book.income = q.income.clone();
     notes
 }
 
@@ -411,6 +432,7 @@ mod tests {
         assert_eq!(ck.txns.iter().find(|t| t.amt == -9618).unwrap().memo, "weekly shop");
 
         assert!(book.categories.contains(&"Utilities: Water".to_string()));
+        assert_eq!(book.income, ["Income", "Income: Pension"], "Quicken's category type comes in");
         let water = book.reminders.iter().find(|r| r.payee == "City Water").unwrap();
         assert_eq!((water.repeat.as_str(), water.next.as_str(), water.cat.as_str()), ("monthly", "2027-01-06", "Utilities: Water"));
         assert_eq!(book.reminders.iter().find(|r| r.payee == "Corner Café").unwrap().repeat, "once");
@@ -479,6 +501,20 @@ mod tests {
     }
 
     #[test]
+    fn a_split_whose_transfer_line_is_already_there_comes_in_without_doubling_it() {
+        let mut book = Book::default();
+        read_into(&mut book, fixture().to_str().unwrap()).unwrap();
+        let ck = book.accounts.iter().position(|a| a.name == "Everyday Checking").unwrap();
+        book.accounts[ck].txns.retain(|t| t.amt != -40_000);
+        let items = add_to_book(&quicken(), &mut book);
+        let car = book.acct_by_name("Everyday Checking").unwrap().txns.iter().find(|t| t.amt == -40_000).expect("the split came in");
+        let line = &car.split.as_ref().unwrap()[1];
+        assert_eq!((line.cat.as_str(), line.link.as_deref()), ("Transfer: Car Loan", None));
+        assert_eq!(book.acct_by_name("Car Loan").unwrap().txns.iter().filter(|t| t.amt == 35_000).count(), 1);
+        assert!(items.iter().any(|i| i.contains("other side, which was already in your accounts")), "{items:?}");
+    }
+
+    #[test]
     fn an_account_started_fresh_takes_quickens_history_and_opening() {
         let mut book = Book::default();
         read_into(&mut book, fixture().to_str().unwrap()).unwrap();
@@ -516,5 +552,112 @@ mod tests {
         std::fs::write(&f, "hello").unwrap();
         assert!(read_into(&mut book, f.to_str().unwrap()).unwrap_err().contains("password"));
         assert_eq!(book, Book::default(), "nothing changed");
+    }
+
+    fn q_acct(pk: i64, name: &str, kind: Kind, txns: Vec<qmac_reader::Txn>) -> qmac_reader::Account {
+        qmac_reader::Account { pk, name: name.into(), kind, type_name: String::new(), active: true, opening: 0, notes: String::new(),
+            acct_no: None, txns }
+    }
+
+    fn q_txn(pk: i64, date: &str, amt: i64) -> qmac_reader::Txn {
+        qmac_reader::Txn { pk, date: date.into(), num: String::new(), payee: "Shop".into(), memo: String::new(), amt,
+            status: Status::Uncleared, lines: vec![], pair: None }
+    }
+
+    #[test]
+    fn what_the_reader_found_is_told_in_plain_words() {
+        use qmac_reader::map::Seen;
+        use qmac_reader::report::Check;
+        let one = |n: usize| vec![(String::new(), String::new()); n];
+        let r = qmac_reader::Report { balances: vec![], checks: vec![Check { name: "splits".into(), ok: false, detail: vec!["x".into()] }],
+            seen: Seen { unpaired: vec![(String::new(), String::new(), 0); 2], sub_cent: one(1), ..Default::default() } };
+        assert_eq!(notes(&r), [
+            "1 split transaction whose lines don’t add up to its amount. Check it against Quicken.",
+            "2 transfers without its other side in the other account. Check them against Quicken.",
+            "1 amount had a part smaller than a cent and was rounded to the nearest cent.",
+        ]);
+        let r = qmac_reader::Report { balances: vec![], checks: vec![Check { name: "splits".into(), ok: false, detail: vec!["x".into(); 3] }],
+            seen: Seen { sub_cent: one(2), ..Default::default() } };
+        assert_eq!(notes(&r), [
+            "3 split transactions whose lines don’t add up to its amount. Check them against Quicken.",
+            "2 amounts had a part smaller than a cent and were rounded to the nearest cent.",
+        ]);
+        let at = |n: usize| (0..n).map(|i| (format!("Checking, 2026-12-0{i}"), "x".to_string())).collect();
+        let r = qmac_reader::Report { balances: vec![], checks: vec![], seen: Seen { unreadable: at(1), ..Default::default() } };
+        assert_eq!(notes(&r), ["1 amount couldn’t be read and came in as 0.00. Type the right one from Quicken: Checking, 2026-12-00."]);
+        let r = qmac_reader::Report { balances: vec![], checks: vec![], seen: Seen { unreadable: at(7), ..Default::default() } };
+        assert_eq!(notes(&r), ["7 amounts couldn’t be read and came in as 0.00. Type the right ones from Quicken: \
+            Checking, 2026-12-00; Checking, 2026-12-01; Checking, 2026-12-02; Checking, 2026-12-03; Checking, 2026-12-04; and 2 more."]);
+        assert!(why(ReadError::Unreadable("disk I/O error".into())).starts_with("Couldn’t read that file (disk I/O error). Quit Quicken 2017"));
+    }
+
+    #[test]
+    fn investments_same_names_bad_dates_and_odd_bills_are_noted_not_fatal() {
+        let q = Quicken {
+            accounts: vec![
+                q_acct(1, "Wallet", Kind::Cash, vec![q_txn(10, "2026-12-01", -500), q_txn(11, "", -100), q_txn(12, "2026-13-40", -100)]),
+                q_acct(2, "Wallet", Kind::Checking, vec![]),
+                q_acct(3, " ", Kind::Savings, vec![]),
+                q_acct(4, "Brokerage", Kind::Investment, vec![q_txn(13, "2026-12-01", 100)]),
+                q_acct(5, "IRA", Kind::Investment, vec![]),
+            ],
+            schedules: vec![
+                qmac_reader::Schedule { pk: 1, account: 1, payee: "Allowance".into(), amt: -2000, lines: vec![], next: "someday".into(),
+                    repeat: Some("monthly".into()), rrule: String::new() },
+                qmac_reader::Schedule { pk: 2, account: 4, payee: "Fee".into(), amt: -100, lines: vec![], next: "2027-01-01".into(),
+                    repeat: Some("monthly".into()), rrule: String::new() },
+                qmac_reader::Schedule { pk: 3, account: 2, payee: String::new(), amt: -100, lines: vec![], next: "2027-01-01".into(),
+                    repeat: None, rrule: "FREQ=HOURLY".into() },
+            ],
+            ..Default::default()
+        };
+        let mut book = Book::default();
+        let notes = to_book(&q, &mut book);
+        let names: Vec<(&str, Option<&str>)> = book.accounts.iter().map(|a| (a.name.as_str(), a.sub.as_deref())).collect();
+        assert_eq!(names, [("Wallet", Some("cash")), ("Wallet (2)", None), ("Account", Some("savings"))]);
+        assert_eq!(book.accounts[0].txns.len(), 1);
+        assert_eq!(book.reminders.len(), 1, "the bill with no date and the one on an investment account are left out");
+        assert_eq!(book.reminders[0].repeat, "once");
+        assert_eq!(notes, [
+            "2 investment accounts didn’t come in, because OpenQuickLedger doesn’t keep investments yet: Brokerage, IRA.",
+            "2 transactions with a date that couldn’t be read didn’t come in.",
+            "1 bill repeats on a schedule OpenQuickLedger can’t follow, so it is set to come only once: (no payee). Change it in Bills.",
+        ]);
+    }
+
+    #[test]
+    fn a_file_that_cant_be_read_after_setup_says_why_and_changes_nothing() {
+        let mut s = crate::controller::tests::sample();
+        let before = s.book_json();
+        crate::controller::tests::go(&mut s, crate::controller::Intent::QuickenChosen { path: Some("/nowhere/Home.quicken2017".into()) });
+        assert_eq!(s.book_json(), before);
+        match s.ui.form.as_ref().map(|f| &f.kind) {
+            Some(crate::forms::FormKind::Import(ImportForm::Error { title, text })) => {
+                assert_eq!(title, "Couldn’t bring in that file");
+                assert!(text.starts_with("There’s no Quicken file there."), "{text}");
+            }
+            _ => panic!("the import window shows the reason"),
+        }
+    }
+
+    #[test]
+    fn an_amount_quicken_stored_wrongly_comes_in_as_nothing_and_says_where() {
+        let b = fixture();
+        rusqlite::Connection::open(b.join("data")).unwrap().execute_batch(
+            "UPDATE ZTRANSACTION SET ZAMOUNT = x'00ff' WHERE Z_PK = 113;
+             UPDATE ZACCOUNT SET ZNAME = 'Bills & More' WHERE ZNAME = 'Everyday Checking';").unwrap();
+        let path = b.to_str().unwrap();
+
+        let notes = read_into(&mut Book::default(), path).unwrap();
+        let note = notes.iter().find(|n| n.contains("couldn’t be read")).expect("setup lists it");
+        assert!(note.starts_with("1 amount couldn’t be read and came in as 0.00. Type the right one from Quicken: Bills & More, 2026-"), "{note}");
+
+        let mut s = crate::controller::tests::sample();
+        crate::controller::tests::go(&mut s, crate::controller::Intent::QuickenChosen { path: Some(path.into()) });
+        match s.ui.form.as_ref().map(|f| &f.kind) {
+            Some(crate::forms::FormKind::Import(ImportForm::Quicken { items, .. })) => assert!(
+                items.iter().any(|i| i.contains("came in as 0.00") && i.contains("Bills &amp; More, 2026-")), "{items:?}"),
+            _ => panic!("the import window shows what came in"),
+        }
     }
 }

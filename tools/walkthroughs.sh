@@ -11,9 +11,9 @@ cargo build -q -p oql_devserver -p qmac_reader || exit 2
 port=$((20000 + $$ % 20000))
 shots=$(mktemp -d)
 log=$(mktemp)
-target/debug/oql_devserver "$port" >"$log" 2>&1 &
+"${CARGO_TARGET_DIR:-target}/debug/oql_devserver" "$port" >"$log" 2>&1 &
 server=$!
-trap 'kill $server 2>/dev/null; rm -rf "$shots" "$log"' EXIT
+trap 'curl -s -X POST "http://127.0.0.1:$port/quit" >/dev/null; sleep 1; kill $server 2>/dev/null; rm -rf "$shots" "$log"' EXIT
 sleep 1
 names=${*:-$(ls ui/checks/*-walkthrough.js | sed 's|.*/||; s|-walkthrough.js||')}
 bad=0

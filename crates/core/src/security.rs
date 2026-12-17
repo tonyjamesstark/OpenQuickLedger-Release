@@ -75,4 +75,12 @@ mod tests {
         assert_eq!(k.len(), 29);
         assert_eq!(group_key(&k), k);
     }
+
+    #[test]
+    fn a_new_password_is_long_enough_and_typed_the_same_twice() {
+        assert_eq!(new_pass_error("", ""), "Type a password in the first box.");
+        assert!(new_pass_error("abc", "abc").starts_with("Use at least 6 characters."));
+        assert!(new_pass_error("maple street", "maple stret").starts_with("The two boxes don’t match."));
+        assert_eq!(new_pass_error("maple street", "maple street"), "");
+    }
 }

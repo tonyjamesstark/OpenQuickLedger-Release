@@ -13,7 +13,7 @@ reported, not guessed silently.
     loads every row of every table as column -> value. Nothing is hard-coded to an entity number.
   - **mapping**: staging rows -> a neutral `Quicken` model (accounts, transactions with split lines, transfers
     paired, categories as `Parent: Child`, payees, schedules with their RRULE). Amounts are read as text and become
-    exact cents; dates are seconds since 2001-01-01 rounded to the nearest midnight. Tombstones
+    exact cents; dates are seconds since 2001-01-01, stored at 12:00 UTC (seen in a real file). Tombstones
     (`ZDELETIONCOUNT > 0`) and rows without an account are skipped and counted.
   - **validation**: splits sum to the amount, transfer legs pair, per-account balances, the last reconcile's
     ending balance, plus the unverified values seen (status codes, account types, time of day of dates, RRULEs

@@ -743,6 +743,12 @@ pub(crate) mod tests {
         pub pw: Option<String>,
         pub rec: Option<String>,
         pub on_this_mac: bool,
+        /// Every change to the keys fails with this, as a full disk or a denied Keychain would.
+        pub fail: Option<String>,
+        /// Opening fails with this.
+        pub broken: Option<String>,
+        /// Saving fails with this.
+        pub full: Option<String>,
     }
 
     pub struct Vault(pub std::sync::Arc<std::sync::Mutex<VaultState>>);
@@ -750,6 +756,9 @@ pub(crate) mod tests {
     impl Store for Vault {
         fn open(&mut self) -> Result<Opened, String> {
             let v = self.0.lock().unwrap();
+            if let Some(e) = &v.broken {
+                return Err(e.clone());
+            }
             Ok(match (&v.book, v.on_this_mac, &v.pw, &v.rec) {
                 (None, ..) => Opened::Fresh,
                 (Some(b), true, ..) => Opened::Book(b.clone()),
@@ -759,11 +768,17 @@ pub(crate) mod tests {
             })
         }
         fn save(&mut self, json: &str) -> Result<(), String> {
+            if let Some(e) = self.0.lock().unwrap().full.clone() {
+                return Err(e);
+            }
             self.0.lock().unwrap().book = Some(json.into());
             Ok(())
         }
         fn unlock(&mut self, secret: Secret) -> Result<String, Refused> {
             let v = self.0.lock().unwrap();
+            if let Some(e) = &v.broken {
+                return Err(Refused::Failed(e.clone()));
+            }
             let ok = match secret {
                 Secret::Password(p) => v.pw.as_deref() == Some(p),
                 Secret::Recovery(k) if v.rec.is_none() => return Err(Refused::NoRecoveryKey).map(|()| k.into()),
@@ -772,16 +787,25 @@ pub(crate) mod tests {
             if ok { Ok(v.book.clone().unwrap()) } else { Err(Refused::Wrong) }
         }
         fn set_recovery(&mut self, key: &str) -> Result<(), String> {
+            if let Some(e) = self.0.lock().unwrap().fail.clone() {
+                return Err(e);
+            }
             self.0.lock().unwrap().rec = Some(key.into());
             Ok(())
         }
         fn set_password(&mut self, pw: Option<&str>) -> Result<(), String> {
+            if let Some(e) = self.0.lock().unwrap().fail.clone() {
+                return Err(e);
+            }
             let mut v = self.0.lock().unwrap();
             v.pw = pw.map(Into::into);
             v.on_this_mac = pw.is_none();
             Ok(())
         }
         fn remember(&mut self) -> Result<(), String> {
+            if let Some(e) = self.0.lock().unwrap().fail.clone() {
+                return Err(e);
+            }
             self.0.lock().unwrap().on_this_mac = true;
             Ok(())
         }
@@ -794,7 +818,7 @@ pub(crate) mod tests {
         b.security.key_hash = Some(crate::security::sha256(&crate::security::norm_key(crate::security::SAMPLE_KEY)));
         b.security.pw_hash = pw.map(crate::security::sha256);
         let st = std::sync::Arc::new(std::sync::Mutex::new(VaultState { book: Some(b.to_json()), pw: pw.map(Into::into),
-            rec: Some(crate::security::norm_key(crate::security::SAMPLE_KEY)), on_this_mac: pw.is_none() }));
+            rec: Some(crate::security::norm_key(crate::security::SAMPLE_KEY)), on_this_mac: pw.is_none(), fail: None, broken: None, full: None }));
         let mut s = Session::new(Box::new(Vault(st.clone())));
         go(&mut s, Intent::Boot { sample: false, hash: String::new() });
         (st, s)
@@ -904,5 +928,139 @@ pub(crate) mod tests {
         let mut s = Session::new(Box::new(Mem(Some(r#"{"seq":1,"accounts":5}"#.into()))));
         go(&mut s, Intent::Boot { sample: false, hash: String::new() });
         assert!(s.save_blocked.as_deref().unwrap().contains("damaged"));
+    }
+
+    fn fail(st: &std::sync::Arc<std::sync::Mutex<VaultState>>) {
+        st.lock().unwrap().fail = Some("the disk is full".into());
+    }
+
+    #[test]
+    fn when_the_store_cant_open_the_book_it_says_so_and_keeps_asking() {
+        let (st, mut s) = vault(Some("maple street"));
+        st.lock().unwrap().broken = Some("the disk is full".into());
+        with(&mut s, Intent::GateSubmit, &[("gate.pw", "maple street")]);
+        assert!(crate::gate::render(&s).contains("Couldn’t open your accounts (the disk is full). Quit OpenQuickLedger and open it again."));
+        assert_eq!(s.locked, Some(Lock::Password));
+    }
+
+    #[test]
+    fn a_book_without_a_recovery_key_says_only_the_password_opens_it() {
+        let (st, mut s) = vault(Some("maple street"));
+        st.lock().unwrap().rec = None;
+        go(&mut s, Intent::Forgot);
+        with(&mut s, Intent::GateSubmit, &[("gate.key", "K7QM-4TRX-9W2H-PZ3N-6YDF-8BCA")]);
+        assert!(crate::gate::render(&s).contains("No recovery key was made for these accounts"));
+        assert_eq!(s.locked, Some(Lock::Password));
+
+        let (_, mut s) = vault(None);
+        s.book.security.key_hash = None;
+        s.book.security.pw_hash = Some(crate::security::sha256("maple street"));
+        crate::gate::at_boot(&mut s, "");
+        go(&mut s, Intent::Forgot);
+        with(&mut s, Intent::GateSubmit, &[("gate.key", "K7QM-4TRX-9W2H-PZ3N-6YDF-8BCA")]);
+        assert!(crate::gate::render(&s).contains("No recovery key was made for these accounts"));
+    }
+
+    #[test]
+    fn a_new_password_the_store_cant_keep_is_not_set() {
+        let (st, mut s) = vault(Some("maple street"));
+        go(&mut s, Intent::Forgot);
+        with(&mut s, Intent::GateSubmit, &[("gate.key", "K7QM-4TRX-9W2H-PZ3N-6YDF-8BCA")]);
+        fail(&st);
+        with(&mut s, Intent::GateSubmit, &[("gate.pw1", "elm road north"), ("gate.pw2", "elm road north")]);
+        assert!(crate::gate::render(&s).contains("Couldn’t set the new password (the disk is full)."));
+        assert_eq!(st.lock().unwrap().pw.as_deref(), Some("maple street"));
+        assert_eq!(gate_title(&mut s), "Choose a new password");
+    }
+
+    #[test]
+    fn on_a_new_mac_a_key_that_cant_be_kept_still_opens_the_book_and_says_so() {
+        let (st, mut s) = vault(None);
+        st.lock().unwrap().on_this_mac = false;
+        go(&mut s, Intent::Boot { sample: false, hash: String::new() });
+        fail(&st);
+        with(&mut s, Intent::GateSubmit, &[("gate.key", "K7QM4TRX9W2HPZ3N6YDF8BCA")]);
+        assert!(s.ui.gate.is_none() && !s.book.accounts.is_empty());
+        assert!(s.ui.msg.as_ref().unwrap().text.contains("the key couldn’t be saved on this Mac (the disk is full)"));
+        assert!(!st.lock().unwrap().on_this_mac);
+    }
+
+    #[test]
+    fn a_new_recovery_key_the_store_cant_keep_is_not_used() {
+        let (st, mut s) = vault(None);
+        s.book.security.key_hash = None;
+        s.book.security.key_saved = None;
+        let html = crate::gate::settings(&s);
+        assert!(html.contains("<b>Not made yet.</b>") && html.contains("Make a recovery key first, below."), "{html}");
+        go(&mut s, Intent::NewKey);
+        go(&mut s, Intent::KeyKept { outcome: KeyOutcome::Failed { error: "no room".into() } });
+        assert!(crate::gate::render(&s).contains("Couldn’t save the file (no room). Print the key instead, or try again."));
+        go(&mut s, Intent::KeyKept { outcome: KeyOutcome::Printed });
+        fail(&st);
+        go(&mut s, Intent::GateSubmit);
+        assert!(crate::gate::render(&s).contains("Couldn’t keep the new key (the disk is full). Choose Continue to try again."));
+        assert!(s.book.security.key_hash.is_none());
+        st.lock().unwrap().fail = None;
+        go(&mut s, Intent::GateSubmit);
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Your recovery key is made. A password can be turned on now, if you want one.");
+        assert!(crate::gate::settings(&s).contains("Make a new recovery key…"));
+    }
+
+    #[test]
+    fn saved_accounts_that_cant_be_read_are_never_saved_over() {
+        let (st, mut s) = vault(None);
+        let before = st.lock().unwrap().book.clone();
+        st.lock().unwrap().broken = Some("permission denied".into());
+        go(&mut s, Intent::Boot { sample: false, hash: String::new() });
+        assert_eq!(s.save_blocked.as_deref(),
+            Some("OpenQuickLedger couldn’t read your saved accounts (permission denied). Nothing will be saved until it is fixed."));
+        go(&mut s, Intent::Menu { id: "reconcile".into() });
+        st.lock().unwrap().broken = None;
+        go(&mut s, Intent::PasswordForm { kind: "on".into() });
+        assert_eq!(st.lock().unwrap().book, before);
+    }
+
+    #[test]
+    fn a_save_that_fails_says_so_and_keeps_the_change_on_screen() {
+        let (st, mut s) = vault(None);
+        st.lock().unwrap().full = Some("the disk is full".into());
+        go(&mut s, Intent::OpenAccount { id: "chk".into() });
+        go(&mut s, Intent::Edit { id: None });
+        with(&mut s, Intent::SaveEdit, &[("edit.payee", "Bakery"), ("edit.out", "4.50")]);
+        assert_eq!(s.ui.msg.as_ref().unwrap().text,
+            "Couldn’t save your changes: the disk is full. They are still on screen; try again, or quit and reopen.");
+        assert!(s.cur().unwrap().txns.iter().any(|t| t.payee == "Bakery"));
+        st.lock().unwrap().full = None;
+        go(&mut s, Intent::Refresh);
+        assert!(st.lock().unwrap().book.as_deref().unwrap().contains("Bakery"), "saved once the disk has room");
+    }
+
+    #[test]
+    fn undo_keeps_the_last_fifty_steps() {
+        let mut s = sample();
+        for i in 0..55 {
+            s.push_undo(&format!("step {i}"));
+        }
+        assert_eq!(s.undo.len(), 50);
+        assert_eq!(s.undo[0].label, "step 5");
+        assert_eq!(s.undo_label(), Some("step 54"));
+    }
+
+    #[test]
+    fn a_password_the_store_cant_change_stays_as_it_was() {
+        let (st, mut s) = vault(None);
+        go(&mut s, Intent::PasswordForm { kind: "on".into() });
+        fail(&st);
+        let r = with(&mut s, Intent::FormSubmit, &[("form.pw1", "maple street"), ("form.pw2", "maple street")]);
+        assert_eq!(s.ui.form.as_ref().unwrap().err, "Couldn’t change the password (the disk is full). Choose Save to try again.");
+        assert_eq!(r.invalid.as_deref(), Some("form.pw1"));
+        assert!(s.book.security.pw_hash.is_none() && st.lock().unwrap().pw.is_none());
+    }
+
+    #[test]
+    fn a_bills_link_opens_on_bills() {
+        let mut s = Session::new(Box::new(Mem(None)));
+        go(&mut s, Intent::Boot { sample: true, hash: "#bills".into() });
+        assert_eq!(s.ui.view, View::Bills);
     }
 }

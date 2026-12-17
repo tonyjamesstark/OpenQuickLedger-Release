@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<!-- Renders one icon variant to fill the window: render.html#<brass|flat>[-layer]. -->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'Barlow SC'; font-weight: 700; src: url('../../ui/fonts/barlow-semi-condensed-700-latin.woff2') format('woff2'); }
+html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+</style></head><body>
+<script src="art.js"></script>
+<script>
+const [finish, layer] = location.hash.slice(1).split('-');
+document.body.innerHTML = art(finish, layer === 'layer');
+</script>
+</body></html>

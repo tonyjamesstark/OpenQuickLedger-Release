@@ -16,6 +16,9 @@ pub struct Book {
     #[serde(default)]
     pub dl_seq: i64,
     pub categories: Vec<String>,
+    /// Categories that count as income in reports, from Quicken's category type. Names starting "Income" count too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub income: Vec<String>,
     pub groups: Vec<Group>,
     pub accounts: Vec<Account>,
     pub reminders: Vec<Reminder>,
@@ -176,6 +179,7 @@ impl Default for Book {
             seq: 0,
             dl_seq: 0,
             categories: DEFAULT_CATEGORIES.iter().map(|s| s.to_string()).collect(),
+            income: vec![],
             groups: vec![
                 group("banking", "Banking", "var(--bank)"),
                 group("cards", "Credit Cards", "var(--card)"),
@@ -657,5 +661,50 @@ pub(crate) mod tests {
         b.accounts[chk].txns.iter_mut().find(|t| t.id == id).unwrap().cat = "Household".into();
         b.sync_transfer(chk, id);
         assert_eq!(b.acct("sav").unwrap().balance(), before_sav);
+    }
+
+    #[test]
+    fn a_transfer_moved_to_another_account_takes_its_other_side_along() {
+        use crate::controller::tests::{go, sample, with};
+        use crate::controller::Intent;
+        let mut s = sample();
+        let n = |s: &crate::controller::Session, a: &str| s.book.acct(a).unwrap().txns.iter().filter(|t| t.payee == "Move it").count();
+        go(&mut s, Intent::Edit { id: None });
+        with(&mut s, Intent::SaveEdit, &[("edit.payee", "Move it"), ("edit.out", "10.00"), ("edit.cat", "Transfer: BofA Savings")]);
+        assert_eq!((n(&s, "sav"), n(&s, "visa")), (1, 0));
+        let id = s.ui.sel.unwrap();
+        go(&mut s, Intent::Edit { id: Some(id) });
+        with(&mut s, Intent::SaveEdit, &[("edit.cat", "Transfer: BofA Visa")]);
+        assert_eq!((n(&s, "sav"), n(&s, "visa")), (0, 1));
+        let t = s.cur().unwrap().txn(id).unwrap().clone();
+        assert_eq!(s.book.find_linked(t.link.as_deref(), t.id).map(|(a, _)| s.book.accounts[a].id.as_str()), Some("visa"));
+    }
+
+    #[test]
+    fn a_split_line_that_stops_being_a_transfer_takes_its_other_side_away() {
+        use crate::controller::tests::{go, sample, with};
+        use crate::controller::Intent;
+        let mut s = sample();
+        let legs = |s: &crate::controller::Session| s.book.acct("sav").unwrap().txns.iter().filter(|t| t.payee == "Paycheck").count();
+        go(&mut s, Intent::Edit { id: None });
+        with(&mut s, Intent::OpenSplit { id: None }, &[("edit.payee", "Paycheck"), ("edit.in", "500.00")]);
+        with(&mut s, Intent::SplitDone, &[("split.0.cat", "Income: Pension"), ("split.0.amt", "300.00"),
+            ("split.1.cat", "Transfer: BofA Savings"), ("split.1.amt", "200.00")]);
+        go(&mut s, Intent::SaveEdit);
+        assert_eq!(legs(&s), 1);
+        let id = s.ui.sel.unwrap();
+        go(&mut s, Intent::Edit { id: Some(id) });
+        go(&mut s, Intent::OpenSplit { id: Some(id) });
+        with(&mut s, Intent::SplitDone, &[("split.1.cat", "Gifts")]);
+        go(&mut s, Intent::SaveEdit);
+        assert_eq!(legs(&s), 0);
+        assert!(s.book.find_linked(Some("no such link"), 0).is_none());
+    }
+
+    #[test]
+    fn a_filter_the_register_doesnt_have_is_ignored() {
+        let mut f = Filters::default();
+        f.set("colour", "blue");
+        assert!(!f.active());
     }
 }

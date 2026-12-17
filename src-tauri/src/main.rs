@@ -110,6 +110,15 @@ fn context_menu(window: tauri::Window, items: Vec<(String, String)>) -> Result<(
 }
 
 fn main() {
+    // tauri-driver kills the app, so a coverage build (tools/coverage.sh) writes its counts as it goes.
+    #[cfg(coverage)]
+    std::thread::spawn(|| loop {
+        extern "C" {
+            fn __llvm_profile_write_file() -> i32;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        unsafe { __llvm_profile_write_file() };
+    });
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {

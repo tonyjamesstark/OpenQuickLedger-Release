@@ -486,4 +486,67 @@ mod tests {
         go(&mut s, Intent::BillSkip { id: rid });
         assert_eq!(s.book.reminders.iter().find(|r| r.id == rid).unwrap().next, "2027-02-06");
     }
+
+    use crate::controller::tests::{go, sample, with};
+
+    fn menu(s: &mut Session, id: &str) {
+        go(s, Intent::Menu { id: id.into() });
+    }
+
+    #[test]
+    fn a_one_time_bill_is_gone_once_skipped() {
+        let mut s = sample();
+        let rid = s.book.reminders[0].id;
+        s.book.reminders[0].repeat = "once".into();
+        go(&mut s, Intent::BillSkip { id: rid });
+        assert!(s.book.reminders.iter().all(|r| r.id != rid));
+    }
+
+    #[test]
+    fn a_reminder_needs_an_account_to_pay_from() {
+        let mut s = sample();
+        s.book.accounts.clear();
+        menu(&mut s, "bill-new");
+        assert!(s.ui.form.is_none());
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Add an account first: the reminder needs one to pay from.");
+    }
+
+    #[test]
+    fn mark_as_paid_needs_bills_open_and_a_bill_waiting() {
+        let mut s = sample();
+        menu(&mut s, "bill-paid");
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Open Bills first, then choose the bill to mark as paid.");
+        menu(&mut s, "view-bills");
+        s.book.reminders.clear();
+        menu(&mut s, "bill-paid");
+        assert!(s.ui.form.is_none());
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "No bills are waiting.");
+    }
+
+    #[test]
+    fn paying_a_bill_refuses_a_bad_date_or_a_transfer_to_its_own_account() {
+        let mut s = sample();
+        let rid = s.book.reminders.iter().find(|r| r.payee == "City Water").unwrap().id;
+        go(&mut s, Intent::BillEnter { id: rid });
+        let r = with(&mut s, Intent::FormSubmit, &[("form.date", "12/40/2026")]);
+        assert_eq!(s.ui.form.as_ref().unwrap().err, "Type the date as month/day/year, for example 12/10/2026.");
+        assert_eq!(r.invalid.as_deref(), Some("form.date"));
+        let r = with(&mut s, Intent::FormSubmit, &[("form.date", "12/10/2026"), ("form.cat", "Transfer: BofA Checking")]);
+        assert_eq!(s.ui.form.as_ref().unwrap().err, "There is no other account called “BofA Checking”. Choose one from the list.");
+        assert_eq!(r.invalid.as_deref(), Some("form.cat"));
+        assert_eq!(s.book.reminders.iter().find(|r| r.id == rid).unwrap().next, "2026-12-06", "not paid");
+    }
+
+    #[test]
+    fn edit_series_refuses_a_bad_next_date_or_an_unknown_account() {
+        let mut s = sample();
+        let before = s.book.reminders.iter().find(|r| r.payee == "AT&T").unwrap().clone();
+        menu(&mut s, &format!("bill-edit:{}", before.id));
+        assert!(matches!(&s.ui.form.as_ref().unwrap().kind, FormKind::Bill(BillForm::Reminder { is_new: false, .. })));
+        with(&mut s, Intent::FormSubmit, &[("form.next", "soon")]);
+        assert_eq!(s.ui.form.as_ref().unwrap().err, "Type the next due date as month/day/year, for example 1/15/2027.");
+        with(&mut s, Intent::FormSubmit, &[("form.next", "1/10/2027"), ("form.cat", "Transfer: Swiss Bank")]);
+        assert_eq!(s.ui.form.as_ref().unwrap().err, "There is no other account called “Swiss Bank”. Choose one from the list.");
+        assert_eq!(s.book.reminders.iter().find(|r| r.id == before.id).unwrap().cat, before.cat);
+    }
 }

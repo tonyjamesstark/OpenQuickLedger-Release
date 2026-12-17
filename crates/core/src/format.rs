@@ -63,9 +63,6 @@ pub fn parse_amount(s: &str) -> Option<i64> {
     if !digits(whole) || !digits(frac) || frac.len() > 2 || (whole.is_empty() && frac.is_empty()) {
         return None;
     }
-    if whole.is_empty() && !body.starts_with('.') {
-        return None;
-    }
     let w: i64 = if whole.is_empty() { 0 } else { whole.parse().ok()? };
     let f: i64 = format!("{frac:0<2}").parse().ok()?;
     let c = w.checked_mul(100)?.checked_add(f)?;

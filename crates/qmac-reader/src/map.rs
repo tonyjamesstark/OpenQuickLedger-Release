@@ -85,6 +85,8 @@ pub struct Schedule {
 pub struct Quicken {
     pub accounts: Vec<Account>,
     pub categories: Vec<String>,
+    /// The categories Quicken files as income (ZTAG.ZTYPE 2; 1 is expense, 0 transfer and adjustment).
+    pub income: Vec<String>,
     pub schedules: Vec<Schedule>,
 }
 
@@ -106,14 +108,17 @@ pub struct Seen {
     pub sub_cent: Vec<(String, String)>,
     /// Transfers whose other leg wasn't found: (account, date, amount).
     pub unpaired: Vec<(String, String, i64)>,
+    /// Amounts that aren't a number (binary or text), read as 0: (where, as stored).
+    pub unreadable: Vec<(String, String)>,
     pub rrules: Vec<String>,
     pub reconcile_info: usize,
 }
 
-/// Seconds since 2001-01-01 UTC -> the nearest midnight's date, so a date stored at local midnight anywhere within
-/// twelve hours of UTC reads as that day.
+/// Seconds since 2001-01-01 UTC -> the date. Quicken 2017 stores a date at 12:00 UTC on that day (seen in a file it
+/// wrote, 2026-12-14). Shifting by 11 hours before taking the day also reads local midnight as that day, from UTC-11
+/// to UTC+10, in case some versions store that.
 pub fn date(secs: f64) -> String {
-    let days = ((secs + 43_200.0) / 86_400.0).floor() as i64 + 11_323;
+    let days = ((secs + 39_600.0) / 86_400.0).floor() as i64 + 11_323;
     civil(days)
 }
 
@@ -203,7 +208,17 @@ impl<'a> Ctx<'a> {
                 }
                 c
             }
-            None => 0,
+            None => {
+                let raw = match v {
+                    V::Null => return 0,
+                    V::Text(t) => t.clone(),
+                    V::Blob(b) => format!("{} bytes of binary", b.len()),
+                    V::Int(i) => i.to_string(),
+                    V::Real(f) => format!("{f}"),
+                };
+                self.seen.unreadable.push((at(), raw));
+                0
+            }
         }
     }
 
@@ -253,6 +268,10 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
     let mut categories: Vec<String> = cx.cats.values().filter(|c| !c.is_empty()).cloned().collect();
     categories.sort();
     categories.dedup();
+    let mut income: Vec<String> = cat_pks.iter().filter(|pk| st.by_pk("ZTAG", **pk).and_then(|r| r.get("ZTYPE").int()) == Some(2))
+        .filter_map(|pk| cx.cats.get(pk).filter(|c| !c.is_empty()).cloned()).collect();
+    income.sort();
+    income.dedup();
 
     let mut accounts = vec![];
     let mut openings: HashMap<i64, i64> = HashMap::new();
@@ -405,7 +424,7 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
     for a in &mut accounts {
         a.txns.sort_by(|x, y| x.date.cmp(&y.date).then(x.pk.cmp(&y.pk)));
     }
-    (Quicken { accounts, categories, schedules }, cx.seen)
+    (Quicken { accounts, categories, income, schedules }, cx.seen)
 }
 
 #[cfg(test)]
@@ -413,9 +432,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dates_round_to_the_nearest_midnight() {
+    fn dates_read_as_quicken_stores_them() {
+        assert_eq!(date(818_942_400.0), "2026-12-14", "12:00 UTC, as Quicken 2017 wrote 12/14/26");
         assert_eq!(date(0.0), "2001-01-01");
         assert_eq!(date(818_553_600.0), "2026-12-10");
+        assert_eq!(date(818_553_600.0 + 10.0 * 3600.0), "2026-12-10", "Hawaii midnight");
+        assert_eq!(date(818_553_600.0 - 10.0 * 3600.0), "2026-12-10", "Sydney midnight");
         assert_eq!(date(818_553_600.0 + 5.0 * 3600.0), "2026-12-10", "US Eastern midnight");
         assert_eq!(date(818_553_600.0 - 3600.0), "2026-12-10", "Central European midnight");
         assert_eq!(date(-86_400.0), "2000-12-31");
@@ -433,5 +455,22 @@ mod tests {
         assert_eq!(c(V::Int(25)), Some((2500, false)));
         assert_eq!(c(V::Text("abc".into())), None);
         assert_eq!(c(V::Null), None);
+    }
+
+    #[test]
+    fn an_account_type_is_found_down_its_parents_and_unknown_ones_are_other() {
+        let k = |t: &[&str]| kind(&t.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(k(&["BROKERAGE"]), Kind::Investment);
+        assert_eq!(k(&["RETIREMENT ACCOUNT"]), Kind::Investment);
+        assert_eq!(k(&["ROLLOVER IRA"]), Kind::Investment);
+        assert_eq!(k(&["MY 401K"]), Kind::Investment);
+        assert_eq!(k(&["SOMETHING NEW", "SAVINGS"]), Kind::Savings, "the parent type decides when the child is unknown");
+        assert_eq!(k(&["SOMETHING NEW"]), Kind::Other);
+        assert_eq!(k(&[]), Kind::Other);
+    }
+
+    #[test]
+    fn an_amount_stored_as_binary_has_no_cents() {
+        assert_eq!(cents(&V::Blob(vec![1, 2])), None);
     }
 }

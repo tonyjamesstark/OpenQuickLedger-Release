@@ -131,7 +131,7 @@ pub fn command(s: &mut Session, id: &str, req: &Request) {
         }
         "txn-goto" => {
             if let Some(id) = s.ui.sel.filter(|_| s.ui.view == View::All) {
-                crate::all::open_in_register(s, id, false);
+                crate::all::open_in_register(s, id);
             }
         }
         "show-unreviewed" => {
@@ -306,5 +306,53 @@ mod tests {
         let mut s = sample();
         go(&mut s, Intent::Menu { id: "txn-edit".into() });
         assert_eq!(s.ui.msg.as_ref().unwrap().text, "Click a transaction first.");
+    }
+
+    fn menu(s: &mut crate::controller::Session, id: &str) {
+        go(s, Intent::Menu { id: id.into() });
+    }
+
+    #[test]
+    fn the_downloads_items_show_and_clear_whats_new_from_the_bank() {
+        let mut s = sample();
+        let ids: Vec<i64> = s.cur().unwrap().txns.iter().rev().take(2).map(|t| t.id).collect();
+        let ai = s.cur_index().unwrap();
+        for t in s.book.accounts[ai].txns.iter_mut().filter(|t| ids.contains(&t.id)) {
+            t.unrev = Some("new".into());
+        }
+        menu(&mut s, "show-unreviewed");
+        assert!(ids.contains(&s.ui.sel.unwrap()));
+        menu(&mut s, "mark-reviewed");
+        assert!(s.cur().unwrap().txns.iter().all(|t| t.unrev.is_none()));
+    }
+
+    #[test]
+    fn an_item_the_core_doesnt_know_says_so_plainly() {
+        let mut s = sample();
+        menu(&mut s, "make-coffee");
+        assert!(s.ui.msg.as_ref().unwrap().text.starts_with("OpenQuickLedger can’t do that from here."));
+    }
+
+    #[test]
+    fn split_add_adds_a_line_while_the_split_window_is_open() {
+        let mut s = sample();
+        go(&mut s, Intent::Edit { id: None });
+        go(&mut s, Intent::OpenSplit { id: None });
+        let n = s.ui.split.as_ref().unwrap().lines.len();
+        menu(&mut s, "split-add");
+        assert_eq!(s.ui.split.as_ref().unwrap().lines.len(), n + 1);
+    }
+
+    #[test]
+    fn in_all_transactions_edit_needs_a_picked_row_in_an_open_account() {
+        let mut s = sample();
+        go(&mut s, Intent::Open { view: crate::controller::View::All });
+        menu(&mut s, "txn-edit");
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Click a transaction first.");
+        let id = s.book.acct("cu").unwrap().txns[0].id;
+        go(&mut s, Intent::Select { id });
+        menu(&mut s, "txn-edit");
+        assert!(s.ui.edit.is_none());
+        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Credit Union Checking is closed. Open it and click Reopen account to make changes.");
     }
 }

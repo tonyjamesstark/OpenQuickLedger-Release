@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::{params, Connection};
 
-/// Seconds since 2001-01-01 for 05:00 UTC on that day (midnight US Eastern, as a Mac in the US stores it).
+/// Seconds since 2001-01-01 for 12:00 UTC on that day, as Quicken 2017 stores a date.
 pub fn at(date: &str) -> f64 {
     let p: Vec<i64> = date.split('-').map(|x| x.parse().unwrap()).collect();
     let (y, m, d) = (p[0] - i64::from(p[1] <= 2), p[1], p[2]);
@@ -14,7 +14,7 @@ pub fn at(date: &str) -> f64 {
     let yoe = y - era * 400;
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
     let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468 - 11_323;
-    (days * 86_400 + 5 * 3600) as f64
+    (days * 86_400 + 12 * 3600) as f64
 }
 
 const DDL: &str = "
@@ -80,8 +80,8 @@ pub fn build(path: &Path) -> rusqlite::Result<()> {
         (4, "Water", Some(2)), (5, "Income", None), (6, "Pension", Some(5)), (7, "Mortgage Interest", None),
         (8, "Home Insurance", None), (9, "Property Tax", None), (10, "Dining", None), (11, "Loan Interest", None)];
     for (pk, name, parent) in cats {
-        db.execute("INSERT INTO ZTAG (Z_PK, Z_ENT, ZNAME, ZPARENTCATEGORY, ZDELETIONCOUNT) VALUES (?1, 76, ?2, ?3, 0)",
-            params![pk, name, parent])?;
+        db.execute("INSERT INTO ZTAG (Z_PK, Z_ENT, ZNAME, ZPARENTCATEGORY, ZDELETIONCOUNT, ZTYPE) VALUES (?1, 76, ?2, ?3, 0, ?4)",
+            params![pk, name, parent, if name == "Income" || name == "Pension" { 2 } else { 1 }])?;
     }
     db.execute("INSERT INTO ZTAG (Z_PK, Z_ENT, ZNAME) VALUES (40, 77, 'Vacation')", [])?;
     for (pk, name) in [(1, "Kroger"), (2, "Pension Fund"), (3, "City Power & Light"), (4, "Mr. Cooper"), (5, "City Water"),
