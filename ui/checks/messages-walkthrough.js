@@ -1,4 +1,5 @@
-// Messages, errors and undo across screens (ticket 08). Run: NODE_PATH=<dir with playwright> node ui/checks/messages-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Messages, errors and undo across screens (ticket 08). Start the dev server (target/debug/oql_devserver 8765), then run:
+// NODE_PATH=<dir with playwright> node ui/checks/messages-walkthrough.js http://127.0.0.1:8765/index.html?sample <screenshot dir>
 const { webkit } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -6,17 +7,24 @@ const [url, out] = process.argv.slice(2);
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
 
-// Source audit: the rules hold everywhere, not only on the paths walked below.
-const ui = path.join(__dirname, '..');
-const src = ['app.js', 'bills.js', 'reconcile.js', 'reports.js', 'import.js', 'settings.js'].map((f) => [f, fs.readFileSync(path.join(ui, f), 'utf8')]);
+// Source audit: the rules hold everywhere, not only on the paths walked below. The words live in the Rust core;
+// the page script is the only JS.
+const core = path.join(__dirname, '..', '..', 'crates', 'core', 'src');
+const src = fs.readdirSync(core).filter((f) => f.endsWith('.rs')).map((f) => [f, fs.readFileSync(path.join(core, f), 'utf8')]);
 const all = src.map(([, s]) => s).join('\n');
-check('no "are you sure" prompts (confirm/alert)', !/\b(confirm|alert)\(/.test(all));
-check('every undo point is labelled', !/pushUndo\(\)/.test(all), (all.match(/pushUndo\(\)/g) || []).length + ' unlabelled');
+const page = fs.readFileSync(path.join(__dirname, '..', 'driver.js'), 'utf8');
+check('no "are you sure" prompts (confirm/alert)', !/\b(confirm|alert)\(/.test(page));
+check('every undo point is labelled', !/push_undo\(\s*(""|&String::new\(\))/.test(all));
 const errors = [];
+const shapes = [
+  /\b(?:fail|back)\(\s*s,\s*(?:f,\s*)?&?(?:format!\()?"([^"]+)"/g,     // a field's error
+  /\berror\(\s*s,\s*"[^"]*",\s*(?:if [^{]*\{\s*)?(?:format!\()?"([^"]+)"/g, // the import error window: its advice
+  /\.err = "([^"]+)"/g,                                                    // a report setting
+  /\.then\(\|\| format!\("([^"]+)"/g,                                    // transfer to no such account
+];
 for (const [f, s] of src) {
-  for (const m of s.matchAll(/\b(?:fail|formFail)\(\s*(`[^`]*`|"[^"]*")/g)) errors.push([f, m[1]]);
-  for (const m of s.matchAll(/importError\(\s*(?:`[^`]*`|"[^"]*"),\s*(?:[^,]*\?\s*)?(`[^`]*`|"[^"]*")/g)) errors.push([f, m[1]]);
-  for (const m of s.matchAll(/r\.err = ("[^"]+")/g)) errors.push([f, m[1]]);
+  for (const re of shapes) for (const m of s.matchAll(re)) errors.push([f, m[1]]);
+  if (['security.rs', 'forms.rs'].includes(f)) for (const m of s.matchAll(/return "([^"<]+)"\.into\(\)/g)) errors.push([f, m[1]]);
 }
 const action = /\b(Type|Choose|Click|Check|Open|Reopen|Drop|Download|Use|Save)\b/i;
 const vague = errors.filter(([, e]) => !action.test(e));
@@ -24,7 +32,7 @@ check(`all ${errors.length} error messages say what to do`, errors.length > 25 &
 
 (async () => {
   const b = await webkit.launch();
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const p = require('./settle')(await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }));
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(url);
@@ -85,12 +93,12 @@ check(`all ${errors.length} error messages say what to do`, errors.length > 25 &
   // Errors in place: what happened and what to do
   await p.click('[data-acct=chk]');
   await p.click('[data-new]');
-  await p.fill('.editing [name=payee]', 'Test');
-  await p.fill('.editing [name=out]', 'abc');
+  await p.fill('.editing [name="edit.payee"]', 'Test');
+  await p.fill('.editing [name="edit.out"]', 'abc');
   await p.keyboard.press('Enter');
   check('bad amount: says how to type it', (await txt('.editbar .err')) === 'Type the payment as a number, for example 68.40.');
-  await p.fill('.editing [name=out]', '5');
-  await p.fill('.editing [name=cat]', 'Transfer: Nowhere');
+  await p.fill('.editing [name="edit.out"]', '5');
+  await p.fill('.editing [name="edit.cat"]', 'Transfer: Nowhere');
   await p.keyboard.press('Enter');
   check('unknown transfer account: says to choose from the list', (await txt('.editbar .err')).endsWith('Choose one from the list.'));
   await shot('08-error');

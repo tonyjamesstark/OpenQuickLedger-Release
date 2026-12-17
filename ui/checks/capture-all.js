@@ -1,8 +1,10 @@
 // Every screen in both looks at 1280x800 and 1920x1080, plus static 1280 snapshots for the design detector (ticket 09).
-// Run: NODE_PATH=<dir with playwright> node ui/checks/capture-all.js file://$PWD/ui/index.html <screenshot dir> [<snapshot dir>]
+// Start the dev server (target/debug/oql_devserver 8765), then run:
+// NODE_PATH=<dir with playwright> node ui/checks/capture-all.js http://127.0.0.1:8765/index.html?sample <screenshot dir> [<snapshot dir>]
 const { webkit } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const settle = require('./settle');
 const [url, out, snaps] = process.argv.slice(2);
 const fixture = path.join(__dirname, 'fixtures', 'bofa-checking.qfx');
 
@@ -18,15 +20,15 @@ const screens = {
     await p.click('[data-acct=visa]'); await p.click('[data-act=reconcile]');
     await p.fill('#f-bal', '1,151.85'); await p.fill('#f-int', '14.32'); await p.keyboard.press('Enter');
   },
-  import: async (p) => { await p.click('[data-acct=chk]'); await p.setInputFiles('#import-file', fixture); await p.waitForSelector('#form-dlg[open]'); },
-  settings: async (p) => p.click('[data-view=settings]'),
+  import: async (p) => { await p.click('[data-acct=chk]'); await p.setInputFiles('#import-file', fixture); await p.waitForSelector('#form-dlg[open]'); await p.idle(); },
+  settings: async (p) => p.menu('settings'),
   unlock: '#locked',
   setup: '#setup',
 };
 
 (async () => {
   const b = await webkit.launch();
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const p = settle(await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }));
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   for (const look of ['drawer', 'checkbook']) {

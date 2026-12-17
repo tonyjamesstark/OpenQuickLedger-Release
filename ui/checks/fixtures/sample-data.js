@@ -1,4 +1,4 @@
-// Sample data only. Amounts in cents; negative = money out of the account.
+// Sample data for the walkthroughs (index.html?sample), never loaded otherwise. Amounts in cents; negative = money out of the account.
 window.SAMPLE = {
   today: "2026-12-10",
   categories: ["Auto: Fuel", "Auto: Service", "Bank Fees", "Dining", "Entertainment", "Escrow: Tax & Insurance", "Gifts: Charity",

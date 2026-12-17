@@ -15,8 +15,11 @@ Evidence: `node ui/checks/register-walkthrough.js` (26 checks pass: Ctrl-N, t/âˆ
 
 ## Follow-ups
 
-- All Transactions (combined register with an Account column) is still a placeholder.
-- A transfer inside a split line (mortgage principal to Mortgage) is not mirrored into the other account yet.
-- Memo/Notes column and the details inspector (Quicken's Shift-Cmd-I) are not built.
-- Sorting by clicking a column header is not built.
+- All Transactions (combined register with an Account column): built (crates/core/src/all.rs); it opens a
+  transaction in its account's register to change it.
+- [x] A transfer inside a split line (mortgage principal to Mortgage) is mirrored: one leg per transfer line, kept in
+  step; editing or deleting the leg says to change the split (register walkthrough, `model.rs` and `register.rs` tests).
+- [x] Memo is edited in the edit bar and shown under the payee. Details (Quicken's Inspector, Shift-Cmd-I) shows the
+  selected transaction, its split lines and transfer, with links to the other account.
+- [x] Clicking a column header sorts by it; clicking again reverses. Balance shows only in date order.
 - Rows use roving focus with arrow keys; check with VoiceOver on the Mac (ticket 10).

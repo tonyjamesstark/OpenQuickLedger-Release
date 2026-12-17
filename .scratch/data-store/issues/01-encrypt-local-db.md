@@ -4,7 +4,7 @@
 
 **Blocked by:** Decision gate C or E (PLAN §3). If C (Moneydance) is chosen, this narrows to the `qmac-reader` output and the import copy.
 
-**Status:** ready-for-agent (once unblocked)
+**Status:** done (full-app PLAN step 4; the Keychain prompts are a Mac hand check)
 
 ## Proposed approach
 
@@ -24,11 +24,15 @@
 
 ## Checklist
 
-- [ ] Store opens only with the key; `sqlite3` on the file reports "file is not a database"
-- [ ] Key created on first run and stored in the Keychain; second run opens with no prompt
-- [ ] Recovery key opens the store and a backup on a machine without the Keychain entry
-- [ ] Backups are encrypted (checked with `sqlite3` as above)
-- [ ] App password: on, off, change; wrong password refused; recovery key still opens the store with a password set
-- [ ] No plaintext left after import (success, failure, and crash then relaunch): only the encrypted store and backups remain in the app's data folder
-- [ ] Plain-words error when the key is missing, with the recovery-key path (interface ticket 08)
-- [ ] Encryption overhead measured on a register of realistic size (pstack `benchmark-checklist`)
+- [x] Store opens only with the key; `sqlite3` on the file reports "file is not a database"
+- [x] Key created on first run and stored in the Keychain; second run opens with no prompt
+- [x] Recovery key opens the store and a backup on a machine without the Keychain entry
+- [x] Backups are encrypted (checked with `sqlite3` as above)
+- [x] App password: on, off, change; wrong password refused; recovery key still opens the store with a password set
+- [x] No plaintext left after import (success, failure, and crash then relaunch): only the encrypted store and backups remain in the app's data folder
+- [x] Plain-words error when the key is missing, with the recovery-key path (interface ticket 08)
+- [x] Encryption overhead measured on a register of realistic size (pstack `benchmark-checklist`)
+
+Done on branch `mvc`; design, tests and measurements in `../store-plan.md`. Mac hand checks (Keychain prompts on
+unsigned builds) remain with the PR build. Setup ends on the recovery key screen and finishes only once the
+key is printed or saved.

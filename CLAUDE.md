@@ -31,24 +31,19 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 
 ## Branches and private context
 
-- Public repo: remote `public` (`OpenQuickLedger-Release` on GitHub, which runs the Mac build).
-  Only `main` and `pr/*` go there; `origin` is not pushed to. Public files say "the user";
-  sample data is invented and generic.
-- `local` is the working branch, never pushed. Feature branches start from `local`.
-- **Claude may push and manage pull requests here** (granted by the developer, 2026-12-12; an
-  exception to the global "never push" rule). Flow, with `tools/github_pr.py`:
-  1. `snapshot <feature>` makes `pr/<feature>`: one squashed commit with the feature's exact
-     files on the public `main` (or on the PR's last snapshot, so updates fast-forward).
-  2. `git push -u public pr/<feature>`, run on its own from the repo root (the global hook
-     allows exactly that form here, via `GIT_PUSH_ALLOW` in `~/.claude/host.env`).
-  3. `open <feature>`; `status <n>` shows checks and the failing step's log.
-  4. `merge <n>` squash-merges once checks are green, deletes `pr/<feature>`, moves `main` to
-     the public `main` and fast-forwards `local` to the feature.
-  `.git/hooks/pre-push` refuses any branch but `main` and `pr/*`, deletes, and any commit from
-  `local`'s or the archive tag's history, so only squashed snapshots leave. Squash is the
-  default; `main` never carries `local`'s individual commits. `push--go.sh` (the developer's
-  own direct publish of `local` onto `main`, tracked by the local-only ref
-  `refs/published/local`) still works.
+- Remotes: `public` (`OpenQuickLedger-Release` on GitHub; a push to its `main` runs the Mac
+  build) and `origin` (`OpenQuickLedger`). Only `main` goes to either: no other branch, no
+  tags (developer's rule, 2026-12-16). Public files say "the user"; sample data is invented
+  and generic.
+- `local` is the working branch. Feature branches start from `local`. Its work goes to
+  `origin` (never `public`) only when the developer asks for that push or approves it
+  specifically; the pre-push hook refuses it otherwise, so such a push is the developer's.
+- Finished work is squash-merged onto `main`: one commit whose tree is the feature branch's,
+  on top of `main` (`git commit-tree <feature>^{tree} -p main`, then move `main` to it). Then
+  `main` goes to both remotes from a `--go` script the developer runs. `main` never carries
+  `local`'s individual commits.
+- `.git/hooks/pre-push` refuses any branch but `main`, deletes, and any commit from `local`'s
+  or the archive tag's history, so only squashed commits leave.
 - `PRIVATE.md` holds who the user is and his real institutions. It is gitignored on every branch,
   so it is never committed or pushed; it exists only on the developer's disk. Read it when
   personal context matters, and never copy its details into tracked files.

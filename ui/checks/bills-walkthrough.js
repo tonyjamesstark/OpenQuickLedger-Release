@@ -1,12 +1,14 @@
-// Bills & Income walkthrough (ticket 04). Run: NODE_PATH=<dir with playwright> node ui/checks/bills-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Bills & Income walkthrough (ticket 04). Start the dev server (target/debug/oql_devserver 8765), then run:
+// NODE_PATH=<dir with playwright> node ui/checks/bills-walkthrough.js http://127.0.0.1:8765/index.html?sample <screenshot dir>
 const { webkit } = require('playwright');
+const settle = require('./settle');
 const [url, out] = process.argv.slice(2);
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
 
 (async () => {
   const b = await webkit.launch();
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const p = settle(await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }));
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -30,7 +32,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await p.click(`[data-enter="${await rid('City Water')}"]`);
   check('Enter dialog: late bill dated today', (await p.inputValue('#f-date')) === '12/10/2026');
   await p.fill('#f-amt', '71.25');
-  await p.check('[name=future]');
+  await p.check('[name="form.future"]');
   await shot('04-enter-dialog');
   await p.keyboard.press('Enter');
   check('Return submits; message names next due', (await msg()).includes('Marked “City Water” as paid, 71.25, in BofA Checking. Next due Jan 6, 2027.'), await msg());

@@ -1,5 +1,6 @@
 // Quicken 2017 habits: date keys, Cmd-E/D/R, Opt-Cmd-S/N, Edit button, Quicken words.
-// Run: node ui/checks/quicken-keys-walkthrough.js file://$PWD/ui/index.html
+// Start the dev server (target/debug/oql_devserver 8765), then run:
+// NODE_PATH=<dir with playwright> node ui/checks/quicken-keys-walkthrough.js http://127.0.0.1:8765/index.html?sample
 const { webkit } = require('playwright');
 const [url] = process.argv.slice(2);
 const results = [];
@@ -7,13 +8,13 @@ const check = (name, ok, detail = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}
 
 (async () => {
   const b = await webkit.launch();
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
+  const p = require('./settle')(await b.newPage({ viewport: { width: 1280, height: 800 } }));
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(url);
   const txt = (sel) => p.$eval(sel, (e) => e.textContent.replace(/\s+/g, ' ').trim());
   const rows = () => p.$$eval('.register tbody tr[data-id]', (r) => r.length);
-  const date = () => p.inputValue('.editing [name=date]');
+  const date = () => p.inputValue('.editing [name="edit.date"]');
 
   await p.click('.register tbody tr[data-id]');
   await p.keyboard.press('Meta+n');
@@ -40,7 +41,7 @@ const check = (name, ok, detail = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}
   await p.keyboard.press('Meta+Alt+s');
   check('Opt-Cmd-S opens the split window', await p.evaluate(() => document.querySelector('#split-dlg').open));
   await p.keyboard.press('Escape');
-  await p.click('.editing [name=payee]'); await p.keyboard.press('Escape');
+  await p.click('.editing [name="edit.payee"]'); await p.keyboard.press('Escape');
 
   await p.click('.register tbody tr[data-id]');
   await p.keyboard.press('Meta+Alt+n');
@@ -60,7 +61,7 @@ const check = (name, ok, detail = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}
   const payee = await p.$eval('.register tbody tr[aria-selected=true]', (r) => r.children[3].textContent.trim());
   await p.keyboard.press('Meta+d');
   check('Cmd-D duplicates the selected transaction', (await rows()) === before + 1 && (await txt('.msg')).startsWith(`Duplicated “${payee}”`), await txt('.msg'));
-  check('…and opens the copy for editing', (await p.inputValue('.editing [name=payee]')) === payee);
+  check('…and opens the copy for editing', (await p.inputValue('.editing [name="edit.payee"]')) === payee);
   await p.keyboard.press('Escape');
 
   await p.click('.register tbody tr[data-id]');
@@ -68,20 +69,20 @@ const check = (name, ok, detail = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}
   check('Edit button edits the selected transaction', (await p.$$('.register tbody tr.editing')).length === 1);
   await p.keyboard.press('Escape');
 
-  await p.selectOption('[data-filter=status]', 'uncat');
+  await p.selectOption('[name="filter.status"]', 'uncat');
   check('Uncategorized filter: none in the sample data', (await rows()) === 0);
-  await p.selectOption('[data-filter=status]', 'any');
+  await p.selectOption('[name="filter.status"]', 'any');
   await p.click('.register tbody tr[data-id]');
   await p.keyboard.press('Meta+n');
-  await p.fill('.editing [name=payee]', 'Corner Hardware');
-  await p.fill('.editing [name=out]', '12.00');
-  await p.press('.editing [name=out]', 'Enter');
+  await p.fill('.editing [name="edit.payee"]', 'Corner Hardware');
+  await p.fill('.editing [name="edit.out"]', '12.00');
+  await p.press('.editing [name="edit.out"]', 'Enter');
   const all = await rows();
-  await p.selectOption('[data-filter=status]', 'uncat');
+  await p.selectOption('[name="filter.status"]', 'uncat');
   const uncat = await rows();
   const cats = await p.$$eval('.register tbody tr[data-id]', (r) => r.map((e) => e.children[4].textContent.trim()));
   check('Uncategorized filter keeps only rows with no category', uncat === 1 && uncat < all && cats.every((c) => !c || /uncategorized/i.test(c)), `${uncat} rows: ${[...new Set(cats)].join(', ')}`);
-  await p.selectOption('[data-filter=status]', 'any');
+  await p.selectOption('[name="filter.status"]', 'any');
 
   await p.click('[data-view=bills]');
   await p.keyboard.press('Meta+r');

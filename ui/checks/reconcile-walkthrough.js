@@ -1,14 +1,16 @@
-// Reconcile walkthrough (ticket 05). Run: NODE_PATH=<dir with playwright> node ui/checks/reconcile-walkthrough.js file://$PWD/ui/index.html <screenshot dir>
+// Reconcile walkthrough (ticket 05). Start the dev server (target/debug/oql_devserver 8765), then run:
+// NODE_PATH=<dir with playwright> node ui/checks/reconcile-walkthrough.js http://127.0.0.1:8765/index.html?sample <screenshot dir>
 // Worked sample: BofA Visa statement of 12/8/2026. Previous balance 1,996.46; charges 64.20 + 82.15 + 23.48 + 58.40 + 15.49
 // + interest 14.32; payment 1,102.65; new balance 1,151.85. Netflix (15.49) starts unticked, so the difference starts at 15.49.
 const { webkit } = require('playwright');
+const settle = require('./settle');
 const [url, out] = process.argv.slice(2);
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
 
 (async () => {
   const b = await webkit.launch();
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const p = settle(await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }));
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -93,7 +95,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await p.click('[data-act=reconcile]');
   check('Reconcile… carries on with cleared marks kept', (await diff()) === '0.00' && (await txt('.msg')).includes('Your cleared marks were kept'));
 
-  const rBefore = await p.evaluate(() => acct('visa').txns.filter((t) => t.clr === 'R').length);
+  const rBefore = (await p.book()).accounts.find((a) => a.id === 'visa').txns.filter((t) => t.clr === 'R').length;
   await p.click('[data-rfinish]');
   check('Finish marks them R', (await txt('.msg')).includes('Reconciled to the Dec 8 statement. 7 transactions marked R.'), await txt('.msg'));
   const rs = await p.$$eval('.register .tick[data-state=R]', (x) => x.length);

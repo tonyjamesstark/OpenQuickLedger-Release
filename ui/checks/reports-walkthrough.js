@@ -1,7 +1,9 @@
-// Reports walkthrough (ticket 06). Run: NODE_PATH=<dir with playwright> node ui/checks/reports-walkthrough.js file://$PWD/ui/index.html <output dir>
+// Reports walkthrough (ticket 06). Start the dev server (target/debug/oql_devserver 8765), then run:
+// NODE_PATH=<dir with playwright> node ui/checks/reports-walkthrough.js http://127.0.0.1:8765/index.html?sample <output dir>
 // WebKit drives the screens; Chromium prints PDFs to check the one-page layout (set CHROME to a Chromium binary if Playwright's own is missing).
 const { webkit, chromium } = require('playwright');
 const fs = require('fs');
+const settle = require('./settle');
 const [url, out] = process.argv.slice(2);
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
@@ -9,7 +11,7 @@ const num = (s) => Math.round(parseFloat(s.replace(/[^0-9.\-−]/g, '').replace(
 
 (async () => {
   const b = await webkit.launch();
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const p = settle(await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }));
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -18,12 +20,13 @@ const num = (s) => Math.round(parseFloat(s.replace(/[^0-9.\-−]/g, '').replace(
   const shot = (n) => p.screenshot({ path: `${out}/${n}.png` });
   const txt = (s) => p.$eval(s, (x) => x.innerText.replace(/\s+/g, ' ').trim());
   // Independent sum straight from the account data, for cross-checking report totals.
-  const spentIn = (from, to, acctIds) => p.evaluate(([from, to, ids]) => {
+  const spentIn = async (from, to, ids) => {
+    const D = await p.book();
     let s = 0;
     for (const a of D.accounts) if (!ids || ids.includes(a.id)) for (const t of a.txns) if (t.date >= from && t.date <= to)
       for (const l of t.split || [t]) if (!/^Transfer: /.test(l.cat || '') && !/^Income\b/.test(l.cat || '') && !(!l.cat && l.amt > 0)) s -= l.amt;
     return s;
-  }, [from, to, acctIds]);
+  };
 
   await p.click('[data-view=reports]');
   check('sidebar marks Reports as open', (await p.getAttribute('[data-view=reports]', 'aria-current')) === 'true');
@@ -144,7 +147,7 @@ const num = (s) => Math.round(parseFloat(s.replace(/[^0-9.\-−]/g, '').replace(
 
   // PDFs from Chromium: each summary report on one Letter page.
   const c = await chromium.launch({ executablePath: process.env.CHROME || undefined });
-  const cp = await c.newPage();
+  const cp = settle(await c.newPage());
   await cp.goto(url);
   for (const [id, range] of [['cat', 'year'], ['cat', 'lastyear'], ['payee', 'year'], ['incexp', 'last12'], ['worth', 'last12']]) {
     await cp.click('[data-view=reports]');
