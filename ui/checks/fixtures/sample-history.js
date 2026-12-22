@@ -41,14 +41,14 @@
     c.push([iso(y, m, 2), String(check++), "St. Mark's Church", "Gifts: Charity", -15000, "R", { hand: true }]);
     c.push([iso(y, m, 3), "", "City Power & Light", "Utilities: Electric", -(power[m - 1] * 100 + cents(-8, 8)), "R"]);
     c.push([iso(y, m, 4), "", "Kroger", "Groceries", -cents(70, 125), "R"]);
-    xfer(iso(y, m, 5), "chk", "BofA Checking", "visa", "BofA Visa", "Payment to BofA Visa", "Payment from BofA Checking", lastCard);
+    xfer(iso(y, m, 5), "chk", "Acme Checking", "visa", "Acme Visa", "Payment to Acme Visa", "Payment from Acme Checking", lastCard);
     c.push([iso(y, m, 6), "", "City Water", "Utilities: Water", -cents(58, 74), "R"]);
     c.push([iso(y, m, 8), "", "Chevron", "Auto: Fuel", -cents(45, 65), "R"]);
     const p = mortPay[i];
     c.push([iso(y, m, 9), "", "Mr. Cooper Mortgage", "", -(PI + (old ? 41000 : 42500)), "R", { split: [
       ["Transfer: Mortgage", "Principal", -p.principal], ["Mortgage Interest", "Interest", -p.interest],
       ["Escrow: Tax & Insurance", "Escrow", old ? -41000 : -42500]] }]);
-    H.mort.push([iso(y, m, 9), "", "Mr. Cooper Mortgage", "Transfer: BofA Checking", p.principal, "R"]);
+    H.mort.push([iso(y, m, 9), "", "Mr. Cooper Mortgage", "Transfer: Acme Checking", p.principal, "R"]);
     c.push([iso(y, m, 10), "", "AT&T", "Utilities: Phone", old ? -7999 : -8499, "R"]);
     c.push([iso(y, m, 12), "", "State Farm Insurance", "Insurance", old ? -13600 : -14200, "R"]);
     c.push([iso(y, m, 14), "", "ATM withdrawal", "Cash", -30000, "R"]);
@@ -59,7 +59,7 @@
     if (m === 9) c.push([iso(y, m, 24), String(check++), "ABC Plumbing", "Home Repair", -cents(700, 1100), "R", { hand: true }]);
     if (m % 3 === 2) c.push([iso(y, m, 15), "", "Family Medical Group", "Medical", -pick([4500, 4500, 12000]), "R"]);
     c.push([iso(y, m, 18), "", "Kroger", "Groceries", -cents(70, 125), "R"]);
-    xfer(iso(y, m, 20), "chk", "BofA Checking", "sav", "BofA Savings", "Transfer to savings", "Transfer from checking", y === 2026 && m === 11 ? 170000 : 70000);
+    xfer(iso(y, m, 20), "chk", "Acme Checking", "sav", "Acme Savings", "Transfer to savings", "Transfer from checking", y === 2026 && m === 11 ? 170000 : 70000);
     c.push([iso(y, m, 22), "", "Chevron", "Auto: Fuel", -cents(45, 65), "R"]);
     H.sav.push([iso(y, m, new Date(Date.UTC(y, m, 0)).getUTCDate()), "", "Interest paid", "Income: Interest", cents(4.5, 6.5), "R"]);
 

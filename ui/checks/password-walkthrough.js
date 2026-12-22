@@ -30,19 +30,30 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   check('empty: asks for the password', (await txt('.gate-err')) === 'Type your password, then press Return.');
   await p.keyboard.type('maple');
   check('typing clears the message', (await txt('.gate-err')) === '');
-  const t0 = Date.now();
+  let t0 = Date.now();
   await p.keyboard.press('Enter');
+  await p.idle();
+  const first = Date.now() - t0;
   check('wrong password: plain words', (await txt('.gate-err')) === 'That isn’t the password. Check that Caps Lock is off, then type it again.');
   check('field keeps focus, text selected for retyping', await focused('#g-pw') && await p.$eval('#g-pw', (x) => x.selectionStart === 0 && x.selectionEnd === x.value.length));
   check('marked invalid for VoiceOver', (await p.getAttribute('#g-pw', 'aria-invalid')) === 'true');
-  for (let i = 0; i < 5; i++) { await p.fill('#g-pw', 'wrong' + i); await p.keyboard.press('Enter'); }
-  check('no lockout or delay after several tries', Date.now() - t0 < 3000 && !(await p.$eval('#g-pw', (x) => x.disabled)));
+  const tries = [];
+  for (let i = 0; i < 5; i++) {
+    await p.fill('#g-pw', 'wrong' + i);
+    t0 = Date.now();
+    await p.keyboard.press('Enter');
+    await p.idle();
+    tries.push(Date.now() - t0);
+  }
+  // A lockout would make later tries slower than the first; a slow machine makes them all slow alike.
+  check('no lockout or delay after several tries', Math.max(...tries) < 3 * first + 1000 && !(await p.$eval('#g-pw', (x) => x.disabled)),
+    `first ${first} ms, then ${tries.join(', ')} ms`);
   await shot('11-unlock-wrong');
   await p.evaluate(() => document.querySelector('#g-pw').dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, modifierCapsLock: true })));
   check('Caps Lock on is pointed out', !(await p.$eval('.gate-caps', (x) => x.hidden)));
   await p.fill('#g-pw', 'maple street');
   await p.keyboard.press('Enter');
-  check('right password opens the accounts', !(await visible('#gate')) && await visible('.sidebar') && (await txt('h1')) === 'BofA Checking');
+  check('right password opens the accounts', !(await visible('#gate')) && await visible('.sidebar') && (await txt('h1')) === 'Acme Checking');
   check('keys reach the app once open (Cmd-N)', await (async () => { await p.keyboard.press('Control+n'); return !!(await p.$('.editing')); })());
 
   // Forgot password → recovery key → new password

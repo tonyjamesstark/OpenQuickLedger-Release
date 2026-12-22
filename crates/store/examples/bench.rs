@@ -32,41 +32,49 @@ fn main() {
     println!("{n} transactions, {:.1} MB of JSON", json.len() as f64 / 1e6);
 
     let runs = 21;
-    let plain: Vec<Duration> = (0..runs).map(|i| {
-        let j = format!("{json}{}", " ".repeat(i));
-        let t = Instant::now();
-        let path = dir.join("book.json");
-        let tmp = dir.join("book.json.tmp");
-        std::fs::write(&tmp, &j).unwrap();
-        std::fs::File::open(&tmp).unwrap().sync_all().unwrap();
-        if path.exists() {
-            std::fs::copy(&path, dir.join("book.json.bak")).unwrap();
-        }
-        std::fs::rename(&tmp, &path).unwrap();
-        t.elapsed()
-    }).collect();
+    let plain: Vec<Duration> = (0..runs)
+        .map(|i| {
+            let j = format!("{json}{}", " ".repeat(i));
+            let t = Instant::now();
+            let path = dir.join("book.json");
+            let tmp = dir.join("book.json.tmp");
+            std::fs::write(&tmp, &j).unwrap();
+            std::fs::File::open(&tmp).unwrap().sync_all().unwrap();
+            if path.exists() {
+                std::fs::copy(&path, dir.join("book.json.bak")).unwrap();
+            }
+            std::fs::rename(&tmp, &path).unwrap();
+            t.elapsed()
+        })
+        .collect();
 
     let kc = MemKeychain::default();
     let mut s = SqlStore::new(&dir, Box::new(kc.clone()));
     s.open().unwrap();
-    let enc: Vec<Duration> = (0..runs).map(|i| {
-        let j = format!("{json}{}", " ".repeat(i));
-        let t = Instant::now();
-        s.save(&j).unwrap();
-        t.elapsed()
-    }).collect();
+    let enc: Vec<Duration> = (0..runs)
+        .map(|i| {
+            let j = format!("{json}{}", " ".repeat(i));
+            let t = Instant::now();
+            s.save(&j).unwrap();
+            t.elapsed()
+        })
+        .collect();
     drop(s);
-    let open: Vec<Duration> = (0..runs).map(|_| {
-        let t = Instant::now();
-        let mut s = SqlStore::new(&dir, Box::new(kc.clone()));
-        assert!(matches!(s.open().unwrap(), Opened::Book(_)));
-        t.elapsed()
-    }).collect();
-    let wrap: Vec<Duration> = (0..5).map(|_| {
-        let t = Instant::now();
-        oql_store::wrap::wrap("maple street", &[7; 32]);
-        t.elapsed()
-    }).collect();
+    let open: Vec<Duration> = (0..runs)
+        .map(|_| {
+            let t = Instant::now();
+            let mut s = SqlStore::new(&dir, Box::new(kc.clone()));
+            assert!(matches!(s.open().unwrap(), Opened::Book(_)));
+            t.elapsed()
+        })
+        .collect();
+    let wrap: Vec<Duration> = (0..5)
+        .map(|_| {
+            let t = Instant::now();
+            oql_store::wrap::wrap("maple street", &[7; 32]);
+            t.elapsed()
+        })
+        .collect();
     println!("save, plain book.json (write, fsync, .bak, rename): median {:?}", median(plain));
     println!("save, encrypted store:                             median {:?}", median(enc));
     println!("open, encrypted store (read + decrypt):            median {:?}", median(open));

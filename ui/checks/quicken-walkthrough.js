@@ -2,7 +2,7 @@
 // target/debug/qmac-fixture writes, shows what came in, and the book starts from it.
 // Start the dev server (target/debug/oql_devserver 8765), build qmac_reader, then run:
 // NODE_PATH=<dir with playwright> node ui/checks/quicken-walkthrough.js http://127.0.0.1:8765/index.html <screenshot dir>
-// Note: no ?sample. In a browser page the driver asks for the file's path with a prompt; the dev server reads it.
+// Note: no ?sample. In a browser page the driver takes the file's path from window.oqlQuickenFile; the dev server reads it.
 const { webkit } = require('playwright');
 const path = require('path');
 const fs = require('fs');
@@ -28,7 +28,7 @@ const before = JSON.stringify(files());
   const shot = (n) => p.screenshot({ path: `${out}/${n}.png` });
   const txt = (s) => p.$eval(s, (x) => x.innerText.replace(/\s+/g, ' ').trim());
   const choose = async (answer) => {
-    p.once('dialog', (d) => (answer == null ? d.dismiss() : d.accept(answer)));
+    await p.evaluate((f) => { window.oqlQuickenFile = f; }, answer ?? null);
     await p.click('[data-setup-quicken]');
     await p.idle();
   };
@@ -104,19 +104,37 @@ const before = JSON.stringify(files());
   await p.keyboard.press('Delete');
   check('one Quicken transaction deleted', (await p.$$('#rows tr[data-id]')).length === 7, String((await p.$$('#rows tr[data-id]')).length) + ' ' + await txt('#msg'));
   const kept = JSON.stringify((await p.book()).accounts);
-  p.once('dialog', (d) => d.accept(bundle));
+  await p.evaluate((f) => { window.oqlQuickenFile = f; }, bundle);
   await p.menu('import-quicken');
   await p.idle();
   check('the bring-in dialog opens', !!(await p.$('#form-dlg[open] h2')), await txt('#msg'));
   check('File > Import Quicken 2017 File… in a book in use brings it in', (await txt('#form-dlg h2')) === 'Brought in from Quicken');
   const sum = await txt('#form-dlg .imp-sum');
-  check('…merging by name: only the missing one comes in', sum.includes('Everyday Checking: 1 transaction came in, 7 were already there. So its balance is $1,215.49')
+  check('…the one deleted here comes back, nothing else', sum.includes('Everyday Checking: 1 transaction came in, 7 were already there. So its balance is $1,215.49')
     && sum.includes('Rainy Day Savings: 0 transactions came in') && !sum.includes('new account'), sum);
   check('…nothing doubled', (await p.book()).accounts.length === 6 && (await p.book()).accounts.reduce((n, a) => n + a.txns.length, 0) === 14);
   await shot('quicken-3-into-book');
   await p.click('#form-dlg [data-imp-undo]');
   check('Undo puts the book back as it was', JSON.stringify((await p.book()).accounts) === kept);
   check('the Quicken file is still unchanged', JSON.stringify(files()) === before);
+
+  // The one deleted, typed again here two days later: it has no Quicken ID, so the file's comes in beside it, and the
+  // window says why and names it.
+  const [y, m, d] = plain.date.split('-').map(Number);
+  await p.click('[data-new]');
+  await p.fill('.editing [name="edit.date"]', `${m}/${d + 2}/${y}`);
+  await p.fill('.editing [name="edit.payee"]', plain.payee);
+  await p.fill('.editing [name="edit.out"]', (-plain.amt / 100).toFixed(2));
+  await p.keyboard.press('Enter');
+  await p.idle();
+  await p.evaluate((f) => { window.oqlQuickenFile = f; }, bundle);
+  await p.menu('import-quicken');
+  await p.idle();
+  const warn = await txt('#form-dlg .imp-sum');
+  check('a transaction without a Quicken ID: the window says how they were matched', warn.includes('weren’t brought in from Quicken, so they were matched by date, payee and amount'), warn);
+  check('…and names the one that may be here twice', warn.includes(`1 transaction may now show twice: Everyday Checking, ${m}/${d}/${y}, ${plain.payee}`), warn);
+  await shot('quicken-4-without-ids');
+  await p.click('#form-dlg [data-imp-undo]');
   check('no page errors', errors.length === 0, errors.join(' | '));
 
   await b.close();

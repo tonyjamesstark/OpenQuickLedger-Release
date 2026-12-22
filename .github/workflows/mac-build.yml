@@ -20,6 +20,9 @@ jobs:
       - name: Rust targets for both kinds of Mac
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
+      - name: Code is formatted (rustfmt.toml)
+        run: cargo fmt --all --check
+
       - name: Checker tests
         run: python3 -m unittest discover -s tools
 

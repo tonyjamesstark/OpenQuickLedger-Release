@@ -114,7 +114,8 @@ impl Staging {
     pub(crate) fn open_copy(path: &Path) -> Result<Staging, ReadError> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let db = Connection::open_with_flags(path, flags).map_err(|e| ReadError::Unreadable(e.to_string()))?;
-        let names: Vec<String> = match db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        let names: Vec<String> = match db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
             .and_then(|mut q| q.query_map([], |r| r.get(0))?.collect())
         {
             Ok(n) => n,
@@ -130,14 +131,26 @@ impl Staging {
             let mut q = db.prepare(&format!("SELECT * FROM \"{}\"", name.replace('"', "\"\""))).map_err(err)?;
             let columns: Vec<String> = q.column_names().map(|c| c.to_string()).collect();
             let n = columns.len();
-            let rows = q.query_map([], |r| (0..n).map(|i| Ok(match r.get_ref(i)? {
-                ValueRef::Null => V::Null,
-                ValueRef::Integer(x) => V::Int(x),
-                ValueRef::Real(x) => V::Real(x),
-                ValueRef::Text(t) => V::Text(String::from_utf8_lossy(t).into_owned()),
-                ValueRef::Blob(b) => V::Blob(b.to_vec()),
-            })).collect::<Result<Vec<V>, _>>()).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)?;
-            let pks = columns.iter().position(|c| c.eq_ignore_ascii_case("Z_PK"))
+            let rows = q
+                .query_map([], |r| {
+                    (0..n)
+                        .map(|i| {
+                            Ok(match r.get_ref(i)? {
+                                ValueRef::Null => V::Null,
+                                ValueRef::Integer(x) => V::Int(x),
+                                ValueRef::Real(x) => V::Real(x),
+                                ValueRef::Text(t) => V::Text(String::from_utf8_lossy(t).into_owned()),
+                                ValueRef::Blob(b) => V::Blob(b.to_vec()),
+                            })
+                        })
+                        .collect::<Result<Vec<V>, _>>()
+                })
+                .map_err(err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(err)?;
+            let pks = columns
+                .iter()
+                .position(|c| c.eq_ignore_ascii_case("Z_PK"))
                 .map(|c| rows.iter().enumerate().filter_map(|(i, r)| r[c].int().map(|pk| (pk, i))).collect())
                 .unwrap_or_default();
             tables.insert(name.to_ascii_uppercase(), Table { columns, rows, pks });

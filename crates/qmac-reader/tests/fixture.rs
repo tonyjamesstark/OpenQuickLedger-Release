@@ -46,7 +46,11 @@ fn the_fixture_reads_as_quicken_shows_it() {
     assert_eq!(back.pair, Some((ck.pk, payment.pk)));
     let car = ck.txns.iter().find(|t| t.amt == -40_000).unwrap();
     let loan = acct("Car Loan");
-    assert_eq!((car.lines[1].transfer, car.lines[1].leg), (Some(loan.pk), Some(loan.txns[0].pk)), "a split's transfer line names its leg");
+    assert_eq!(
+        (car.lines[1].transfer, car.lines[1].leg),
+        (Some(loan.pk), Some(loan.txns[0].pk)),
+        "a split's transfer line names its leg"
+    );
     assert_eq!(loan.txns[0].pair, Some((ck.pk, car.pk)));
 
     assert!(q.categories.contains(&"Utilities: Water".to_string()));
@@ -95,13 +99,17 @@ fn changes_still_in_the_wal_are_read_and_the_original_is_untouched() {
     let b = fixture_bundle("wal");
     let live = rusqlite::Connection::open(b.join("data")).unwrap();
     live.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())).unwrap();
-    live.execute_batch("PRAGMA wal_autocheckpoint = 0; UPDATE ZACCOUNT SET ZNAME = 'Renamed In Wal' WHERE Z_PK = 2").unwrap();
+    live.execute_batch("PRAGMA wal_autocheckpoint = 0; UPDATE ZACCOUNT SET ZNAME = 'Renamed In Wal' WHERE Z_PK = 2")
+        .unwrap();
     assert!(b.join("data-wal").metadata().unwrap().len() > 0, "Quicken still open: the change is only in the wal");
     let files = |d: &PathBuf| {
-        let mut v: Vec<_> = std::fs::read_dir(d).unwrap().map(|e| {
-            let p = e.unwrap().path();
-            (p.clone(), std::fs::read(&p).unwrap())
-        }).collect();
+        let mut v: Vec<_> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| {
+                let p = e.unwrap().path();
+                (p.clone(), std::fs::read(&p).unwrap())
+            })
+            .collect();
         v.sort();
         v
     };
@@ -123,12 +131,18 @@ fn a_closed_file_keeps_its_store_as_catalog() {
 fn a_copy_left_by_a_crash_is_swept_and_a_live_one_is_not() {
     let tmp = std::env::temp_dir();
     let left = tmp.join("openquickledger-quicken-0-1-0");
+    let recent = tmp.join("openquickledger-quicken-0-2-0");
     let live = tmp.join(format!("openquickledger-quicken-{}-1-0", std::process::id()));
-    for d in [&left, &live] {
+    for d in [&left, &recent, &live] {
         std::fs::create_dir_all(d).unwrap();
         std::fs::write(d.join("data"), "a plain copy").unwrap();
     }
+    let hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+    std::fs::File::open(&left).unwrap().set_modified(hours_ago).unwrap();
     qmac_reader::sweep();
-    assert!(!left.exists() && live.exists());
+    assert!(!left.exists(), "left by a crash hours ago");
+    assert!(recent.exists(), "another process may still be reading it");
+    assert!(live.exists(), "this process's own");
     std::fs::remove_dir_all(&live).unwrap();
+    std::fs::remove_dir_all(&recent).unwrap();
 }

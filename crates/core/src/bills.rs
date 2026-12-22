@@ -6,11 +6,21 @@ use std::collections::BTreeMap;
 use crate::controller::{Intent, Request, Session, View};
 use crate::format::{add_days, day_name, day_number, esc, iso, m, mdy, norm, parse_amount, parse_date, ymd};
 use crate::forms::{self, Form, FormKind};
-use crate::model::{is_xfer, xfer_target, Entered, Filters, Reminder, Txn};
+use crate::menu::MenuId;
+use crate::model::{Book, Entered, Reminder, Txn};
 
-pub const REPEATS: [(&str, &str); 7] = [("once", "Only once"), ("weekly", "Every week"), ("biweekly", "Every 2 weeks"),
-    ("monthly", "Every month"), ("quarterly", "Every 3 months"), ("semiannual", "Every 6 months"), ("yearly", "Every year")];
+pub const REPEATS: [(&str, &str); 7] = [
+    ("once", "Only once"),
+    ("weekly", "Every week"),
+    ("biweekly", "Every 2 weeks"),
+    ("monthly", "Every month"),
+    ("quarterly", "Every 3 months"),
+    ("semiannual", "Every 6 months"),
+    ("yearly", "Every year"),
+];
 
+// Only one form is open at a time, so the size of the Reminder variant doesn't matter.
+#[allow(clippy::large_enum_variant)]
 pub enum BillForm {
     /// Mark as Paid, for this reminder.
     Enter(i64),
@@ -20,22 +30,45 @@ pub enum BillForm {
 
 /// The same day `n` months on, or that month's last day when it is shorter.
 pub fn add_months(date: &str, n: i32) -> String {
-    let (y, m, d) = ymd(date);
+    add_months_on(date, n, ymd(date).2)
+}
+
+/// Day `day` of the month `n` months on, or that month's last day when it is shorter.
+fn add_months_on(date: &str, n: i32, day: u32) -> String {
+    let (y, m, _) = ymd(date);
     let (ly, lm, last) = ymd(&norm(y, m as i32 + n + 1, 0));
-    iso(ly, lm, d.min(last))
+    iso(ly, lm, day.min(last))
 }
 
 /// The next due date after `date` for a repeat, or None for "once".
 pub fn advance(date: &str, repeat: &str) -> Option<String> {
+    advance_on(date, repeat, ymd(date).2)
+}
+
+/// Like `advance`, but a monthly or longer bill returns to day `anchor` after a short month.
+fn advance_on(date: &str, repeat: &str, anchor: u32) -> Option<String> {
     Some(match repeat {
         "weekly" => add_days(date, 7),
         "biweekly" => add_days(date, 14),
-        "monthly" => add_months(date, 1),
-        "quarterly" => add_months(date, 3),
-        "semiannual" => add_months(date, 6),
-        "yearly" => add_months(date, 12),
+        "monthly" => add_months_on(date, 1, anchor),
+        "quarterly" => add_months_on(date, 3, anchor),
+        "semiannual" => add_months_on(date, 6, anchor),
+        "yearly" => add_months_on(date, 12, anchor),
         _ => return None,
     })
+}
+
+fn anchor(r: &Reminder) -> u32 {
+    r.anchor.unwrap_or_else(|| ymd(&r.next).2)
+}
+
+pub fn set_anchor(r: &mut Reminder) {
+    r.anchor = Some(ymd(&r.next).2);
+}
+
+/// The reminder's next due date after `r.next`, or None for "once".
+pub fn advance_reminder(r: &Reminder) -> Option<String> {
+    advance_on(&r.next, &r.repeat, anchor(r))
 }
 
 fn days_from(date: &str, today: &str) -> i64 {
@@ -60,19 +93,41 @@ fn rem(s: &Session, rid: i64) -> Option<&Reminder> {
     s.book.reminders.iter().find(|r| r.id == rid)
 }
 
-/// After paying or skipping: a one-time reminder is done, a repeating one moves to its next date.
-fn advance_or_remove(s: &mut Session, rid: i64) -> Option<String> {
-    let i = s.book.reminders.iter().position(|r| r.id == rid)?;
-    let r = &mut s.book.reminders[i];
-    match advance(&r.next, &r.repeat) {
-        Some(n) => {
-            r.next = n.clone();
-            Some(n)
+impl Book {
+    /// Moves reminder `rid` past its due date: a repeating one to its next date, which it returns; a one-time one is
+    /// done and goes.
+    pub fn skip_reminder(&mut self, rid: i64) -> Option<String> {
+        let i = self.reminders.iter().position(|r| r.id == rid)?;
+        let r = &mut self.reminders[i];
+        match advance_reminder(r) {
+            Some(n) => {
+                r.next = n.clone();
+                Some(n)
+            }
+            None => {
+                if let Some(q) = self.reminders.remove(i).qid {
+                    self.ended_bills.push(q);
+                }
+                None
+            }
         }
-        None => {
-            s.book.reminders.remove(i);
-            None
-        }
+    }
+
+    /// Records that `t`, in account `acct`, paid reminder `rid`, and moves the reminder on as Skip does. Returns the
+    /// record's id and the reminder's next date.
+    pub fn pay_reminder(&mut self, rid: i64, acct: &str, t: &Txn) -> (i64, Option<String>) {
+        let payee = self.reminders.iter().find(|r| r.id == rid).map(|r| r.payee.clone()).unwrap_or_default();
+        let id = self.next_id();
+        self.entered.push(Entered {
+            id,
+            payee,
+            acct: acct.into(),
+            date: t.date.clone(),
+            amt: t.amt,
+            txn_id: t.id,
+            extra: Default::default(),
+        });
+        (id, self.skip_reminder(rid))
     }
 }
 
@@ -108,13 +163,27 @@ fn open(s: &mut Session, k: BillForm) {
 
 /// New Reminder…, or Schedule… from a transaction in the register.
 pub fn new_reminder(s: &mut Session, from: Option<Txn>) {
-    let acct = if s.ui.view == View::Account && s.cur().is_some() { s.ui.id.clone() }
-        else { s.book.accounts.iter().find(|a| !a.closed).map(|a| a.id.clone()) };
+    let acct = if s.ui.view == View::Account && s.cur().is_some() {
+        s.ui.id.clone()
+    } else {
+        s.book.accounts.iter().find(|a| !a.closed).map(|a| a.id.clone())
+    };
     let Some(acct) = acct.filter(|_| !s.book.accounts.is_empty()) else {
         return say_bills(s, "Add an account first: the reminder needs one to pay from.");
     };
-    let mut r = Reminder { id: 0, payee: String::new(), amt: 0, acct, cat: String::new(), repeat: "monthly".into(),
-        next: add_months(&s.today, 1), split: None, extra: Default::default() };
+    let mut r = Reminder {
+        anchor: None,
+        qid: None,
+        id: 0,
+        payee: String::new(),
+        amt: 0,
+        acct,
+        cat: String::new(),
+        repeat: "monthly".into(),
+        next: add_months(&s.today, 1),
+        split: None,
+        extra: Default::default(),
+    };
     let from_register = from.is_some();
     if let Some(t) = from {
         r.payee = t.payee;
@@ -135,47 +204,38 @@ fn edit_series(s: &mut Session, rid: i64) {
 fn skip(s: &mut Session, rid: i64) {
     let Some(r) = rem(s, rid).cloned() else { return };
     s.push_undo(&format!("skipping “{}”", r.payee));
-    let next = advance_or_remove(s, rid);
-    let text = format!("Skipped “{}” due {}.{}", r.payee, day_name(&r.next, &s.today),
-        next.map(|n| format!(" Next due {}.", day_name(&n, &s.today))).unwrap_or_default());
+    let next = s.book.skip_reminder(rid);
+    let text = format!(
+        "Skipped “{}” due {}.{}",
+        r.payee,
+        day_name(&r.next, &s.today),
+        next.map(|n| format!(" Next due {}.", day_name(&n, &s.today))).unwrap_or_default()
+    );
     say_bills(s, &text);
 }
 
 fn goto(s: &mut Session, eid: i64) {
     let Some(e) = s.book.entered.iter().find(|e| e.id == eid) else { return };
-    s.ui.view = View::Account;
-    s.ui.id = Some(e.acct.clone());
-    s.ui.sel = Some(e.txn_id);
-    s.ui.msg = None;
-    s.ui.filters = Filters::default();
-    s.focus_row();
+    let (acct, id) = (e.acct.clone(), e.txn_id);
+    s.open_txn(&acct, id);
 }
 
 /// Menu items that act on bills. True when it took the id.
-pub fn command(s: &mut Session, id: &str, req: &Request) -> bool {
-    let picked = |pre: &str| id.strip_prefix(pre).and_then(|n| n.parse::<i64>().ok());
-    if let Some(rid) = picked("bill-enter:") {
-        open(s, BillForm::Enter(rid));
-    } else if let Some(rid) = picked("bill-skip:") {
-        skip(s, rid);
-    } else if let Some(rid) = picked("bill-edit:") {
-        edit_series(s, rid);
-    } else if id == "bill-new" {
-        new_reminder(s, None);
-    } else if id == "bill-paid" {
-        if s.ui.view != View::Bills {
-            s.say_plain("Open Bills first, then choose the bill to mark as paid.");
-        } else {
+/// Runs a Bills item from the menu; `crate::menu` has checked it applies.
+pub fn command(s: &mut Session, id: &MenuId, req: &Request) {
+    match *id {
+        MenuId::BillEnter(rid) => open(s, BillForm::Enter(rid)),
+        MenuId::BillSkip(rid) => skip(s, rid),
+        MenuId::BillEdit(rid) => edit_series(s, rid),
+        MenuId::BillNew => new_reminder(s, None),
+        MenuId::BillPaid => {
             let focused = req.active.as_deref().and_then(|n| n.strip_prefix("bill.")).and_then(|n| n.parse().ok());
-            match focused.or_else(|| sorted(s).first().map(|r| r.id)) {
-                Some(rid) => open(s, BillForm::Enter(rid)),
-                None => s.say_plain("No bills are waiting."),
+            if let Some(rid) = focused.or_else(|| sorted(s).first().map(|r| r.id)) {
+                open(s, BillForm::Enter(rid));
             }
         }
-    } else {
-        return false;
+        _ => {}
     }
-    true
 }
 
 /// The Bills screen's actions. True when it took the intent.
@@ -193,10 +253,17 @@ pub fn handle(s: &mut Session, i: &Intent) -> bool {
 
 /// The reminder form's Delete Reminder. True when it took the intent.
 pub fn handle_form(s: &mut Session, i: &Intent) -> bool {
-    let (Intent::BillDelete, Some(Form { kind: FormKind::Bill(BillForm::Reminder { r, .. }), .. })) = (i, &s.ui.form) else { return false };
+    let (Intent::BillDelete, Some(Form { kind: FormKind::Bill(BillForm::Reminder { r, .. }), .. })) = (i, &s.ui.form)
+    else {
+        return false;
+    };
     let rid = r.id;
-    let payee = s.ui.form.as_ref().map(|f| f.val("payee").trim().to_string()).filter(|p| !p.is_empty())
-        .unwrap_or_else(|| "this payee".into());
+    let payee =
+        s.ui.form
+            .as_ref()
+            .map(|f| f.val("payee").trim().to_string())
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| "this payee".into());
     s.push_undo(&format!("deleting the reminder for “{payee}”"));
     s.book.reminders.retain(|r| r.id != rid);
     s.ui.form = None;
@@ -205,72 +272,76 @@ pub fn handle_form(s: &mut Session, i: &Intent) -> bool {
     true
 }
 
-/// Says what is wrong with a transfer category for account `acct`, or None.
-fn xfer_error(s: &Session, cat: &str, acct: &str) -> Option<String> {
-    let to = xfer_target(cat).filter(|_| is_xfer(cat))?;
-    s.book.acct_by_name(to).is_none_or(|x| x.id == acct)
-        .then(|| format!("There is no other account called “{to}”. Choose one from the list."))
-}
-
 pub fn submit(s: &mut Session, f: Form) {
     let FormKind::Bill(k) = &f.kind else { return };
-    let back = |s: &mut Session, f: Form, msg: &str, field: &str| {
-        s.ui.form = Some(f);
-        forms::fail(s, msg, field);
-    };
     let acct = f.val("acct").to_string();
     if s.book.acct(&acct).is_none() {
-        return back(s, f, "Choose an account.", "acct");
+        return forms::refuse(s, f, "Choose an account.", "acct");
     }
     match k {
         BillForm::Enter(rid) => {
             let Some(r) = rem(s, *rid).cloned() else { return };
+            if let Some(a) = s.book.acct(&acct).filter(|a| a.closed) {
+                let msg = format!("{} is closed. Reopen it first, or choose another account.", a.name);
+                return forms::refuse(s, f, &msg, "acct");
+            }
             let Some(date) = parse_date(f.val("date"), &s.today) else {
-                return back(s, f, "Type the date as month/day/year, for example 12/10/2026.", "date");
+                return forms::refuse(s, f, "Type the date as month/day/year, for example 12/10/2026.", "date");
             };
             let mag = if r.split.is_some() { Some(r.amt.abs()) } else { parse_amount(f.val("amt")) };
-            let Some(mag) = mag.filter(|&v| v > 0) else { return back(s, f, "Type the amount, for example 68.40.", "amt") };
+            let Some(mag) = mag.filter(|&v| v > 0) else {
+                return forms::refuse(s, f, "Type the amount, for example 68.40.", "amt");
+            };
             let cat = if r.split.is_some() { String::new() } else { f.val("cat").trim().to_string() };
-            if let Some(e) = xfer_error(s, &cat, &acct) {
-                return back(s, f, &e, "cat");
+            let lines = Txn { cat: cat.clone(), split: r.split.clone(), ..Txn::default() };
+            if let Some(e) = s.book.txn_problem(&lines, &acct) {
+                return forms::refuse(s, f, &e, "cat");
             }
             let amt = if r.amt > 0 { mag } else { -mag };
             s.push_undo(&format!("marking “{}” as paid", r.payee));
-            let id = s.book.next_id();
             let ai = s.book.accounts.iter().position(|a| a.id == acct).unwrap();
-            s.book.accounts[ai].txns.push(Txn { id, date: date.clone(), num: String::new(), payee: r.payee.clone(), cat, amt,
-                clr: String::new(), hand: false, link: None, memo: String::new(), split: r.split.clone(), unrev: None, dl: None,
-                bank: None, fitid: None, extra: Default::default() });
-            s.book.sync_transfer(ai, id);
-            s.book.accounts[ai].sort_txns();
-            let eid = s.book.next_id();
-            s.book.entered.push(Entered { id: eid, payee: r.payee.clone(), acct: acct.clone(), date, amt, txn_id: id,
-                extra: Default::default() });
-            s.ui.landing = Some(eid);
+            let t = Txn {
+                id: s.book.next_id(),
+                date,
+                payee: r.payee.clone(),
+                cat,
+                amt,
+                split: r.split.clone(),
+                ..Txn::default()
+            };
+            s.book.put_txn(ai, t.clone());
             if f.val("future") == "true" {
                 if let Some(x) = s.book.reminders.iter_mut().find(|x| x.id == r.id) {
                     x.amt = amt;
                 }
             }
-            let next = advance_or_remove(s, r.id);
-            let text = format!("Marked “{}” as paid, {}, in {}.{}", r.payee, m(mag), s.book.accounts[ai].name,
-                next.map(|n| format!(" Next due {}.", day_name(&n, &s.today))).unwrap_or_default());
+            let (eid, next) = s.book.pay_reminder(r.id, &acct, &t);
+            s.ui.landing = Some(eid);
+            let text = format!(
+                "Marked “{}” as paid, {}, in {}.{}",
+                r.payee,
+                m(mag),
+                s.book.accounts[ai].name,
+                next.map(|n| format!(" Next due {}.", day_name(&n, &s.today))).unwrap_or_default()
+            );
             say_bills(s, &text);
         }
         BillForm::Reminder { r, is_new, from_register } => {
             let (is_new, from_register) = (*is_new, *from_register);
             let payee = f.val("payee").trim().to_string();
             if payee.is_empty() {
-                return back(s, f, "Type who the payee is.", "payee");
+                return forms::refuse(s, f, "Type who the payee is.", "payee");
             }
             let mag = if r.split.is_some() { Some(r.amt.abs()) } else { parse_amount(f.val("amt")) };
-            let Some(mag) = mag.filter(|&v| v > 0) else { return back(s, f, "Type the amount, for example 68.40.", "amt") };
+            let Some(mag) = mag.filter(|&v| v > 0) else {
+                return forms::refuse(s, f, "Type the amount, for example 68.40.", "amt");
+            };
             let Some(next) = parse_date(f.val("next"), &s.today) else {
-                return back(s, f, "Type the next due date as month/day/year, for example 1/15/2027.", "next");
+                return forms::refuse(s, f, "Type the next due date as month/day/year, for example 1/15/2027.", "next");
             };
             let cat = if r.split.is_some() { String::new() } else { f.val("cat").trim().to_string() };
-            if let Some(e) = xfer_error(s, &cat, &acct) {
-                return back(s, f, &e, "cat");
+            if let Some(e) = s.book.xfer_problem(&cat, &acct) {
+                return forms::refuse(s, f, &e, "cat");
             }
             s.push_undo(&format!("{} the reminder for “{payee}”", if is_new { "adding" } else { "the change to" }));
             let mut r = r.clone();
@@ -282,14 +353,24 @@ pub fn submit(s: &mut Session, f: Form) {
             r.acct = acct;
             r.cat = cat;
             r.repeat = f.val("repeat").to_string();
+            let moved = is_new || r.next != next;
             r.next = next.clone();
+            if moved {
+                set_anchor(&mut r);
+            }
             let rid = r.id;
             match s.book.reminders.iter_mut().find(|x| x.id == rid) {
                 Some(x) => *x = r,
                 None => s.book.reminders.push(r),
             }
-            s.say(&format!("{} for “{payee}”, next due {}.", if is_new { "Added a reminder" } else { "Saved the reminder" },
-                day_name(&next, &s.today)), true);
+            s.say(
+                &format!(
+                    "{} for “{payee}”, next due {}.",
+                    if is_new { "Added a reminder" } else { "Saved the reminder" },
+                    day_name(&next, &s.today)
+                ),
+                true,
+            );
             if !from_register {
                 s.focus(&format!(".bills tr[data-rid=\"{rid}\"] [data-edit-rem]"), false);
             }
@@ -316,7 +397,9 @@ fn sorted(s: &Session) -> Vec<&Reminder> {
 fn status(r: &Reminder, today: &str) -> String {
     let n = days_from(&r.next, today);
     match n {
-        n if n < 0 => format!("<span class=\"st late\">{}{} day{} late</span>", icon("alert"), -n, if n == -1 { "" } else { "s" }),
+        n if n < 0 => {
+            format!("<span class=\"st late\">{}{} day{} late</span>", icon("alert"), -n, if n == -1 { "" } else { "s" })
+        }
         0 => format!("<span class=\"st soon\">{}Due today</span>", icon("clock")),
         1 => format!("<span class=\"st soon\">{}Due tomorrow</span>", icon("clock")),
         n if n <= 7 => format!("<span class=\"st soon\">{}Due in {n} days</span>", icon("clock")),
@@ -340,14 +423,21 @@ pub fn sheet(s: &Session, msg: &str) -> String {
     let mut entered: Vec<&Entered> = s.book.entered.iter().filter(|e| e.date.get(..7) == t.get(..7)).collect();
     entered.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
     let acct_name = |id: &str| s.book.acct(id).map(|a| a.name.clone()).unwrap_or_default();
-    let head = |title: &str, n: usize| format!("<tr class=\"sect\"><td colspan=\"5\"><h2 class=\"label\">{title} <span class=\"count\">{n}</span></h2></td></tr>");
+    let head = |title: &str, n: usize| {
+        format!("<tr class=\"sect\"><td colspan=\"5\"><h2 class=\"label\">{title} <span class=\"count\">{n}</span></h2></td></tr>")
+    };
     let plus = |amt: i64| if amt > 0 { "+" } else { "" };
     let row = |r: &Reminder| {
-        let sub = [repeat_text(&r.repeat).to_string(), rem_cat(r), acct_name(&r.acct)].iter().filter(|x| !x.is_empty())
-            .map(|x| esc(x)).collect::<Vec<_>>().join(" · ");
+        let sub = [repeat_text(&r.repeat).to_string(), rem_cat(r), acct_name(&r.acct)]
+            .iter()
+            .filter(|x| !x.is_empty())
+            .map(|x| esc(x))
+            .collect::<Vec<_>>()
+            .join(" · ");
         let payee = esc(&r.payee);
         let name = format!("bill.{}", r.id);
-        format!(r#"<tr data-rid="{id}" class="{late}" data-context="{ctx}">
+        format!(
+            r#"<tr data-rid="{id}" class="{late}" data-context="{ctx}">
       <td class="due">{due}</td>
       <td class="who"><div class="clip">{payee}</div><div class="what">{sub}</div></td>
       <td class="num amt">{plus}{amt}</td>
@@ -355,38 +445,58 @@ pub fn sheet(s: &Session, msg: &str) -> String {
       <td class="acts"><button class="btn sm" name="{name}" data-enter="{id}"{enter} aria-label="Mark {payee} as paid">Mark as Paid…</button>
         <button class="btn sm" name="{name}" data-skip="{id}"{skip} aria-label="Skip this {payee} reminder">Skip</button>
         <button class="btn sm quiet" name="{name}" data-edit-rem="{id}"{edit} aria-label="Edit the {payee} series">Edit Series…</button></td></tr>"#,
-            id = r.id, late = if r.next.as_str() < t { "is-late" } else { "" },
+            id = r.id,
+            late = if r.next.as_str() < t { "is-late" } else { "" },
             ctx = esc(&serde_json::to_string(&crate::controller::ContextTarget::Bill(r.id)).unwrap()),
-            due = day_name(&r.next, t), plus = plus(r.amt), amt = m(r.amt.abs()), st = status(r, t),
-            enter = on(&Intent::BillEnter { id: r.id }), skip = on(&Intent::BillSkip { id: r.id }), edit = on(&Intent::BillEdit { id: r.id }))
+            due = day_name(&r.next, t),
+            plus = plus(r.amt),
+            amt = m(r.amt.abs()),
+            st = status(r, t),
+            enter = on(&Intent::BillEnter { id: r.id }),
+            skip = on(&Intent::BillSkip { id: r.id }),
+            edit = on(&Intent::BillEdit { id: r.id })
+        )
     };
     let done = |e: &Entered| {
         let word = if e.amt > 0 { "Received" } else { "Paid" };
         let day = day_name(&e.date, t);
-        format!(r#"<tr class="entered" data-eid="{id}">
+        format!(
+            r#"<tr class="entered" data-eid="{id}">
       <td class="due">{day}</td>
       <td class="who"><div class="clip">{payee}</div><div class="what">{acct}</div></td>
       <td class="num amt">{plus}{amt}</td>
       <td class="stcell"><span class="stamp{land}" role="img" aria-label="{word} {day}">{word} {day}</span></td>
       <td class="acts"><button class="linkbtn" data-goto="{id}"{goto}>Show in register</button></td></tr>"#,
-            id = e.id, payee = esc(&e.payee), acct = esc(&acct_name(&e.acct)), plus = plus(e.amt), amt = m(e.amt.abs()),
-            land = if s.ui.landing == Some(e.id) { " land" } else { "" }, goto = on(&Intent::BillGoto { id: e.id }))
+            id = e.id,
+            payee = esc(&e.payee),
+            acct = esc(&acct_name(&e.acct)),
+            plus = plus(e.amt),
+            amt = m(e.amt.abs()),
+            land = if s.ui.landing == Some(e.id) { " land" } else { "" },
+            goto = on(&Intent::BillGoto { id: e.id })
+        )
     };
-    let mut body: String = sections.iter().filter(|(_, l)| !l.is_empty())
-        .map(|(title, l)| head(title, l.len()) + &l.iter().map(|r| row(r)).collect::<String>()).collect();
+    let mut body: String = sections
+        .iter()
+        .filter(|(_, l)| !l.is_empty())
+        .map(|(title, l)| head(title, l.len()) + &l.iter().map(|r| row(r)).collect::<String>())
+        .collect();
     if !entered.is_empty() {
         body += &(head("Paid this month", entered.len()) + &entered.iter().map(|e| done(e)).collect::<String>());
     }
     if body.is_empty() {
-        body = "<tr class=\"empty\"><td colspan=\"5\">No reminders are scheduled. Use New Reminder… to add one.</td></tr>".into();
+        body =
+            "<tr class=\"empty\"><td colspan=\"5\">No reminders are scheduled. Use New Reminder… to add one.</td></tr>"
+                .into();
     }
-    format!(r#"<header class="sheet-head">
+    format!(
+        r#"<header class="sheet-head">
       <div><h1>Bills</h1><div class="sub">Bill &amp; Income Reminders, soonest first</div></div>
       <div class="headbal"><b class="num">${bills}</b><span>Bills in the next 30 days · income {inc}</span></div>
     </header>
     <div class="table-wrap">
       <table class="register bills" aria-label="Bill and income reminders">
-        <colgroup><col style="width:136px"><col><col style="width:124px"><col style="width:168px"><col style="width:262px"></colgroup>
+        <colgroup><col style="width:138px"><col><col style="width:112px"><col style="width:160px"><col style="width:344px"></colgroup>
         <thead><tr><th scope="col">Due</th><th scope="col">Payee</th><th scope="col" class="num">Amount</th><th scope="col">Status</th>
           <th scope="col"><span class="sr">Actions</span></th></tr></thead>
         <tbody>{body}</tbody>
@@ -396,20 +506,40 @@ pub fn sheet(s: &Session, msg: &str) -> String {
       <button class="btn primary" data-new-rem{new_i}>{plus_i} New Reminder…</button>
       <span class="msg" id="msg" role="status" aria-live="polite">{msg}</span>
     </footer>"#,
-        bills = m(bills_sum), inc = m(inc_sum), new_i = on(&Intent::BillNew), plus_i = icon("plus"))
+        bills = m(bills_sum),
+        inc = m(inc_sum),
+        new_i = on(&Intent::BillNew),
+        plus_i = icon("plus")
+    )
 }
 
 fn acct_options(s: &Session, sel: &str) -> String {
-    s.book.accounts.iter().filter(|a| !a.closed || a.id == sel).map(|a| format!("<option value=\"{}\"{}>{}</option>",
-        esc(&a.id), if a.id == sel { " selected" } else { "" }, esc(&a.name))).collect()
+    s.book
+        .accounts
+        .iter()
+        .filter(|a| !a.closed || a.id == sel)
+        .map(|a| {
+            format!(
+                "<option value=\"{}\"{}>{}</option>",
+                esc(&a.id),
+                if a.id == sel { " selected" } else { "" },
+                esc(&a.name)
+            )
+        })
+        .collect()
 }
 
 /// (header, body, footer) of a bill form.
 pub fn render(s: &Session, f: &Form, k: &BillForm) -> (String, String, String) {
-    let cancel = format!("<button type=\"button\" class=\"btn\" data-form-cancel{}>Cancel</button>", on(&Intent::FormCancel));
-    let ok = |words: &str| format!("<button type=\"submit\" class=\"btn primary\"{}>{words}</button>", on(&Intent::FormSubmit));
-    let input = |name: &str, class: &str, extra: &str| format!("<input class=\"field{class}\" id=\"f-{name}\" name=\"form.{name}\" value=\"{}\"{extra} autocomplete=\"off\">",
-        esc(f.val(name)));
+    let cancel =
+        format!("<button type=\"button\" class=\"btn\" data-form-cancel{}>Cancel</button>", on(&Intent::FormCancel));
+    let ok = |words: &str| {
+        format!("<button type=\"submit\" class=\"btn primary\"{}>{words}</button>", on(&Intent::FormSubmit))
+    };
+    let input = |name: &str, class: &str, extra: &str| {
+        format!("<input class=\"field{class}\" id=\"f-{name}\" name=\"form.{name}\" value=\"{}\"{extra} autocomplete=\"off\">",
+        esc(f.val(name)))
+    };
     let date_keys = format!(" data-datekeys=\"{}\"", crate::views::DATE_KEYS);
     let cat = |split: &Option<Vec<crate::model::Line>>| match split {
         Some(ls) => format!("<span class=\"form-static\">Split ({})</span>", ls.len()),
@@ -436,117 +566,65 @@ pub fn render(s: &Session, f: &Form, k: &BillForm) -> (String, String, String) {
         }
         BillForm::Reminder { r, is_new, .. } => {
             let kind = f.val("kind");
-            let radio = |v: &str, text: &str| format!("<label class=\"seg-opt\"><input type=\"radio\" name=\"form.kind\" value=\"{v}\"{}><span>{text}</span></label>",
-                if kind == v { " checked" } else { "" });
+            let radio = |v: &str, text: &str| {
+                format!("<label class=\"seg-opt\"><input type=\"radio\" name=\"form.kind\" value=\"{v}\"{}><span>{text}</span></label>",
+                if kind == v { " checked" } else { "" })
+            };
             let repeat = f.val("repeat");
-            let repeats: String = REPEATS.iter().map(|(v, t)| format!("<option value=\"{v}\"{}>{t}</option>", if *v == repeat { " selected" } else { "" })).collect();
-            let note = r.split.as_ref().map(|ls| format!("<p class=\"form-note\">Split into {} lines; the amount is their total.</p>", ls.len())).unwrap_or_default();
-            (if *is_new { "<h2 id=\"form-title\">New Reminder</h2><p>A bill or income that repeats. It shows in Bills until you mark it as paid or skip it.</p>".into() }
-                else { format!("<h2 id=\"form-title\">Edit Series: {}</h2><p>Changes apply from the next due date.</p>", esc(&r.payee)) },
-             format!("<div class=\"form-grid\"><span class=\"lbl\" id=\"kind-l\">This is</span>\
+            let repeats: String = REPEATS
+                .iter()
+                .map(|(v, t)| {
+                    format!("<option value=\"{v}\"{}>{t}</option>", if *v == repeat { " selected" } else { "" })
+                })
+                .collect();
+            let note = r
+                .split
+                .as_ref()
+                .map(|ls| {
+                    format!("<p class=\"form-note\">Split into {} lines; the amount is their total.</p>", ls.len())
+                })
+                .unwrap_or_default();
+            (
+                if *is_new {
+                    "<h2 id=\"form-title\">New Reminder</h2><p>A bill or income that repeats. It shows in Bills until you mark it as paid or skip it.</p>".into()
+                } else {
+                    format!(
+                        "<h2 id=\"form-title\">Edit Series: {}</h2><p>Changes apply from the next due date.</p>",
+                        esc(&r.payee)
+                    )
+                },
+                format!(
+                    "<div class=\"form-grid\"><span class=\"lbl\" id=\"kind-l\">This is</span>\
                 <div class=\"seg-radio\" role=\"radiogroup\" aria-labelledby=\"kind-l\">{}{}</div>\
                 <label for=\"f-payee\">Payee</label>{}\
                 <label for=\"f-amt\">Amount</label><div>{}{note}</div>\
                 <label for=\"f-acct\">Account</label>{}<label for=\"f-cat\">Category</label>{}\
                 <label for=\"f-repeat\">Repeats</label>{}<label for=\"f-next\">Next due</label>{}</div>",
-                radio("bill", "A bill (money out)"), radio("income", "Income (money in)"), input("payee", "", " list=\"payee-list\""),
-                input("amt", " short num", readonly(r.split.is_some())), forms::select_box("acct", &acct_options(s, f.val("acct")), ""),
-                cat(&r.split), forms::select_box("repeat", &repeats, ""), input("next", " short", &date_keys)),
-             format!("{}<span class=\"end\"></span>{cancel}{}",
-                if *is_new { String::new() } else { format!("<button type=\"button\" class=\"btn danger\" data-del-rem{}>Delete Reminder</button>", on(&Intent::BillDelete)) },
-                ok("Save Reminder")))
+                    radio("bill", "A bill (money out)"),
+                    radio("income", "Income (money in)"),
+                    input("payee", "", " list=\"payee-list\""),
+                    input("amt", " short num", readonly(r.split.is_some())),
+                    forms::select_box("acct", &acct_options(s, f.val("acct")), ""),
+                    cat(&r.split),
+                    forms::select_box("repeat", &repeats, ""),
+                    input("next", " short", &date_keys)
+                ),
+                format!(
+                    "{}<span class=\"end\"></span>{cancel}{}",
+                    if *is_new {
+                        String::new()
+                    } else {
+                        format!(
+                            "<button type=\"button\" class=\"btn danger\" data-del-rem{}>Delete Reminder</button>",
+                            on(&Intent::BillDelete)
+                        )
+                    },
+                    ok("Save Reminder")
+                ),
+            )
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn months_keep_the_day_or_end_the_month() {
-        assert_eq!(add_months("2026-01-31", 1), "2026-02-28");
-        assert_eq!(add_months("2026-12-06", 1), "2027-01-06");
-        assert_eq!(advance("2026-11-30", "quarterly").as_deref(), Some("2027-02-28"));
-        assert_eq!(advance("2026-12-01", "once"), None);
-    }
-
-    #[test]
-    fn paid_with_a_new_amount_for_the_future() {
-        use crate::controller::tests::{go, sample, with};
-        let mut s = sample();
-        let rid = s.book.reminders.iter().find(|r| r.payee == "City Water").unwrap().id;
-        go(&mut s, Intent::BillEnter { id: rid });
-        assert_eq!(s.ui.form.as_ref().unwrap().val("date"), "12/10/2026");
-        with(&mut s, Intent::FormSubmit, &[("form.amt", "71.25"), ("form.future", "true")]);
-        assert_eq!(s.ui.msg.as_ref().unwrap().text,
-            "Marked “City Water” as paid, 71.25, in BofA Checking. Next due Jan 6, 2027.");
-        let r = s.book.reminders.iter().find(|r| r.id == rid).unwrap();
-        assert_eq!((r.amt, r.next.as_str()), (-7125, "2027-01-06"));
-        go(&mut s, Intent::BillSkip { id: rid });
-        assert_eq!(s.book.reminders.iter().find(|r| r.id == rid).unwrap().next, "2027-02-06");
-    }
-
-    use crate::controller::tests::{go, sample, with};
-
-    fn menu(s: &mut Session, id: &str) {
-        go(s, Intent::Menu { id: id.into() });
-    }
-
-    #[test]
-    fn a_one_time_bill_is_gone_once_skipped() {
-        let mut s = sample();
-        let rid = s.book.reminders[0].id;
-        s.book.reminders[0].repeat = "once".into();
-        go(&mut s, Intent::BillSkip { id: rid });
-        assert!(s.book.reminders.iter().all(|r| r.id != rid));
-    }
-
-    #[test]
-    fn a_reminder_needs_an_account_to_pay_from() {
-        let mut s = sample();
-        s.book.accounts.clear();
-        menu(&mut s, "bill-new");
-        assert!(s.ui.form.is_none());
-        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Add an account first: the reminder needs one to pay from.");
-    }
-
-    #[test]
-    fn mark_as_paid_needs_bills_open_and_a_bill_waiting() {
-        let mut s = sample();
-        menu(&mut s, "bill-paid");
-        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Open Bills first, then choose the bill to mark as paid.");
-        menu(&mut s, "view-bills");
-        s.book.reminders.clear();
-        menu(&mut s, "bill-paid");
-        assert!(s.ui.form.is_none());
-        assert_eq!(s.ui.msg.as_ref().unwrap().text, "No bills are waiting.");
-    }
-
-    #[test]
-    fn paying_a_bill_refuses_a_bad_date_or_a_transfer_to_its_own_account() {
-        let mut s = sample();
-        let rid = s.book.reminders.iter().find(|r| r.payee == "City Water").unwrap().id;
-        go(&mut s, Intent::BillEnter { id: rid });
-        let r = with(&mut s, Intent::FormSubmit, &[("form.date", "12/40/2026")]);
-        assert_eq!(s.ui.form.as_ref().unwrap().err, "Type the date as month/day/year, for example 12/10/2026.");
-        assert_eq!(r.invalid.as_deref(), Some("form.date"));
-        let r = with(&mut s, Intent::FormSubmit, &[("form.date", "12/10/2026"), ("form.cat", "Transfer: BofA Checking")]);
-        assert_eq!(s.ui.form.as_ref().unwrap().err, "There is no other account called “BofA Checking”. Choose one from the list.");
-        assert_eq!(r.invalid.as_deref(), Some("form.cat"));
-        assert_eq!(s.book.reminders.iter().find(|r| r.id == rid).unwrap().next, "2026-12-06", "not paid");
-    }
-
-    #[test]
-    fn edit_series_refuses_a_bad_next_date_or_an_unknown_account() {
-        let mut s = sample();
-        let before = s.book.reminders.iter().find(|r| r.payee == "AT&T").unwrap().clone();
-        menu(&mut s, &format!("bill-edit:{}", before.id));
-        assert!(matches!(&s.ui.form.as_ref().unwrap().kind, FormKind::Bill(BillForm::Reminder { is_new: false, .. })));
-        with(&mut s, Intent::FormSubmit, &[("form.next", "soon")]);
-        assert_eq!(s.ui.form.as_ref().unwrap().err, "Type the next due date as month/day/year, for example 1/15/2027.");
-        with(&mut s, Intent::FormSubmit, &[("form.next", "1/10/2027"), ("form.cat", "Transfer: Swiss Bank")]);
-        assert_eq!(s.ui.form.as_ref().unwrap().err, "There is no other account called “Swiss Bank”. Choose one from the list.");
-        assert_eq!(s.book.reminders.iter().find(|r| r.id == before.id).unwrap().cat, before.cat);
-    }
-}
+mod tests;

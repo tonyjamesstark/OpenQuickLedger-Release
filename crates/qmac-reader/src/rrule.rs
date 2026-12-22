@@ -1,51 +1,76 @@
 //! iCalendar RRULEs (`ZSCHEDULEENTRY.ZPATTERN`) -> the app's repeats. Only the rules the app can follow are read;
 //! anything else is reported.
 
+/// What the app can keep of a rule.
+#[derive(Debug, Default, PartialEq)]
+pub struct Rule {
+    /// weekly, biweekly, monthly, quarterly, semiannual or yearly; None when it is none of those.
+    pub repeat: Option<String>,
+    /// Only the nearest repeat: the rule names an nth or last weekday, the last day, or several days.
+    pub rough: bool,
+    /// UNTIL, as YYYY-MM-DD.
+    pub until: Option<String>,
+    pub counted: bool,
+    /// The one day of the month it falls on (BYMONTHDAY), when the rule names one.
+    pub day: Option<u32>,
+}
+
 /// "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=1" -> "quarterly".
 pub fn repeat(rule: &str) -> Option<String> {
+    read(rule).repeat
+}
+
+pub fn read(rule: &str) -> Rule {
+    let mut r = Rule::default();
     let rule = rule.trim().trim_start_matches("RRULE:");
-    let mut freq = "";
+    let mut freq = String::new();
     let mut interval = 1;
     for part in rule.split(';') {
-        let (k, v) = part.split_once('=')?;
+        let Some((k, v)) = part.split_once('=') else { return Rule::default() };
+        let v = v.trim();
         match k.trim().to_ascii_uppercase().as_str() {
-            "FREQ" => freq = v.trim(),
-            "INTERVAL" => interval = v.trim().parse().ok()?,
-            // A count or end date limits how long it runs, not how often.
-            "BYMONTHDAY" | "BYDAY" | "WKST" | "COUNT" | "UNTIL" | "BYMONTH" => {}
-            _ => return None,
+            "FREQ" => freq = v.to_ascii_uppercase(),
+            "INTERVAL" => match v.parse() {
+                Ok(n) => interval = n,
+                Err(_) => return Rule::default(),
+            },
+            "BYMONTHDAY" => {
+                r.rough |= v.contains(',') || v.starts_with('-');
+                r.day = v.parse().ok().filter(|d| (1..=31).contains(d));
+            }
+            // "MO" alone keeps the weekday of the next date; "2TU", "-1FR" or "MO,TH" don't repeat that way.
+            "BYDAY" => {
+                r.rough |=
+                    v.contains(',') || v.chars().next().is_some_and(|c| c == '-' || c == '+' || c.is_ascii_digit())
+            }
+            "BYMONTH" => r.rough |= v.contains(','),
+            "BYSETPOS" => r.rough = true,
+            "WKST" => {}
+            "COUNT" => r.counted = true,
+            "UNTIL" => {
+                let d: String = v.chars().take(8).collect();
+                if d.len() != 8 || !d.bytes().all(|b| b.is_ascii_digit()) {
+                    return Rule::default();
+                }
+                r.until = Some(format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]));
+            }
+            _ => return Rule::default(),
         }
     }
-    Some(match (freq.to_ascii_uppercase().as_str(), interval) {
-        ("WEEKLY", 1) => "weekly",
-        ("WEEKLY", 2) => "biweekly",
-        ("MONTHLY", 1) => "monthly",
-        ("MONTHLY", 3) => "quarterly",
-        ("MONTHLY", 6) => "semiannual",
-        ("MONTHLY", 12) | ("YEARLY", 1) => "yearly",
-        _ => return None,
-    }.into())
+    r.repeat = Some(
+        match (freq.as_str(), interval) {
+            ("WEEKLY", 1) => "weekly",
+            ("WEEKLY", 2) => "biweekly",
+            ("MONTHLY", 1) => "monthly",
+            ("MONTHLY", 3) => "quarterly",
+            ("MONTHLY", 6) => "semiannual",
+            ("MONTHLY", 12) | ("YEARLY", 1) => "yearly",
+            _ => return Rule::default(),
+        }
+        .into(),
+    );
+    r
 }
 
 #[cfg(test)]
-mod tests {
-    use super::repeat;
-
-    #[test]
-    fn rules_the_app_can_follow() {
-        assert_eq!(repeat("FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=6").as_deref(), Some("monthly"));
-        assert_eq!(repeat("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=FR").as_deref(), Some("biweekly"));
-        assert_eq!(repeat("FREQ=MONTHLY;INTERVAL=3").as_deref(), Some("quarterly"));
-        assert_eq!(repeat("FREQ=YEARLY;COUNT=5").as_deref(), Some("yearly"));
-        assert_eq!(repeat("FREQ=DAILY;INTERVAL=1"), None);
-        assert_eq!(repeat("FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO"), None);
-        assert_eq!(repeat(""), None);
-    }
-
-    #[test]
-    fn twice_a_year_and_every_twelve_months_are_named_plainly() {
-        assert_eq!(repeat("FREQ=MONTHLY;INTERVAL=6").as_deref(), Some("semiannual"));
-        assert_eq!(repeat("FREQ=MONTHLY;INTERVAL=12").as_deref(), Some("yearly"));
-        assert_eq!(repeat("FREQ=MONTHLY;INTERVAL=4"), None);
-    }
-}
+mod tests;

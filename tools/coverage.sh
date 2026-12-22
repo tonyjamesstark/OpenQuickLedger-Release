@@ -15,7 +15,7 @@ cargo test -q --workspace >/dev/null || { echo "cargo test failed"; exit 1; }
 tools/walkthroughs.sh || echo "(a walkthrough failed: coverage below is still from everything that ran)"
 if command -v tauri-driver >/dev/null; then
   e2e="$CARGO_TARGET_DIR/e2e.txt"
-  cargo build -q -p openquickledger && OQL_APP="$CARGO_TARGET_DIR/debug/openquickledger" node src-tauri/e2e/app-e2e.js >"$e2e" 2>&1
+  cargo build -q -p openquickledger --features e2e && OQL_APP="$CARGO_TARGET_DIR/debug/openquickledger" node src-tauri/e2e/app-e2e.js >"$e2e" 2>&1
   printf 'app e2e        %3d pass %3d fail\n' "$(grep -c '^PASS' "$e2e")" "$(grep -c '^FAIL' "$e2e")"
   grep '^FAIL' "$e2e" | sed 's/^/    /'
 else

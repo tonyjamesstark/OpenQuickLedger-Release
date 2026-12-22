@@ -20,11 +20,15 @@ pub fn pw_matches(book: &Book, pw: &str) -> bool {
 
 /// What a typed key stands for: capitals, spaces and dashes don't matter, and O, I and L read as 0, 1 and 1.
 pub fn norm_key(s: &str) -> String {
-    s.to_uppercase().chars().map(|c| match c {
-        'O' => '0',
-        'I' | 'L' => '1',
-        c => c,
-    }).filter(|c| c.is_ascii_alphanumeric()).collect()
+    s.to_uppercase()
+        .chars()
+        .map(|c| match c {
+            'O' => '0',
+            'I' | 'L' => '1',
+            c => c,
+        })
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
 }
 
 /// "k7qm4trx" -> "K7QM-4TRX", at most six groups of four.
@@ -33,9 +37,24 @@ pub fn group_key(s: &str) -> String {
     clean.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Set by a test that needs the same keys on every run: each new key is made from it, and it moves on.
+    pub static KEY_SEED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
 pub fn new_key() -> String {
     let mut b = [0u8; 24];
-    getrandom::fill(&mut b).expect("the system has a random source");
+    #[cfg(test)]
+    let seeded = KEY_SEED.get().inspect(|seed| {
+        KEY_SEED.set(Some(seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1)));
+        b.iter_mut().enumerate().for_each(|(i, x)| *x = (seed >> (i % 8 * 8)) as u8 ^ i as u8);
+    });
+    #[cfg(not(test))]
+    let seeded: Option<u64> = None;
+    if seeded.is_none() {
+        getrandom::fill(&mut b).expect("the system has a random source");
+    }
     group_key(&b.iter().map(|x| CROCKFORD[(*x % 32) as usize] as char).collect::<String>())
 }
 
@@ -57,30 +76,4 @@ pub fn new_pass_error(a: &str, b: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_sample_key_opens_the_sample_book() {
-        let b = crate::model::tests::sample();
-        assert!(key_matches(&b, "k7qm 4trx 9w2h pz3n 6ydf 8bca"));
-        assert!(!key_matches(&b, "K7QM-4TRX-9W2H-PZ3N-6YDF-8BCB"));
-    }
-
-    #[test]
-    fn keys_group_and_normalize() {
-        assert_eq!(group_key("k7qm4trx9"), "K7QM-4TRX-9");
-        assert_eq!(norm_key("io-l0"), "1010");
-        let k = new_key();
-        assert_eq!(k.len(), 29);
-        assert_eq!(group_key(&k), k);
-    }
-
-    #[test]
-    fn a_new_password_is_long_enough_and_typed_the_same_twice() {
-        assert_eq!(new_pass_error("", ""), "Type a password in the first box.");
-        assert!(new_pass_error("abc", "abc").starts_with("Use at least 6 characters."));
-        assert!(new_pass_error("maple street", "maple stret").starts_with("The two boxes don’t match."));
-        assert_eq!(new_pass_error("maple street", "maple street"), "");
-    }
-}
+mod tests;

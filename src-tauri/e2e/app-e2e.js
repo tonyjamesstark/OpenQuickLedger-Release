@@ -1,5 +1,5 @@
 // End-to-end checks on the BUILT app, not a browser page: tauri-driver + WebKitWebDriver (Linux).
-// Build first: (cd src-tauri && cargo build --release). Run: node src-tauri/e2e/app-e2e.js
+// Build first: (cd src-tauri && cargo build --release --features e2e). Run: node src-tauri/e2e/app-e2e.js
 // Needs tauri-driver (cargo install tauri-driver) and WebKitWebDriver (apt: webkit2gtk-driver).
 // The app runs with a throwaway HOME, so it never touches real app data. No npm packages: the
 // W3C WebDriver protocol is plain HTTP.
@@ -15,10 +15,10 @@ if (!process.env.DISPLAY) {
 
 // OQL_APP picks another build, such as the instrumented one tools/coverage.sh makes.
 const APP = process.env.OQL_APP || path.resolve(__dirname, '../../target/release/openquickledger');
-const PORT = 4444;
+let PORT = 0;
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'oql-e2e-'));
-// pick_quicken answers with this file instead of the Open dialog (src-tauri/src/main.rs).
+// An e2e build's pick_quicken answers with this file instead of the Open dialog (src-tauri/src/main.rs).
 const quicken = path.join(home, 'Home.quicken2017');
 const env = { ...process.env, OQL_E2E_QUICKEN: quicken, HOME: home, XDG_DATA_HOME: `${home}/.local/share`, XDG_CONFIG_HOME: `${home}/.config`, XDG_CACHE_HOME: `${home}/.cache` };
 const results = [];
@@ -49,14 +49,20 @@ function client(sid) {
     count: (css) => c.exec((q) => document.querySelectorAll(q).length, css),
     title: () => wd('GET', `${s}/title`),
     url: () => wd('GET', `${s}/url`),
-    until: async (fn, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await sleep(100); } return false; },
+    // A page that is navigating can't answer yet: that counts as not yet.
+    until: async (fn, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn().catch(() => false)) return true; await sleep(100); } return false; },
     quit: () => wd('DELETE', s),
   };
   return c;
 }
 
+// The UTC days the app was launched on since the data folder was last emptied: the store makes at most one backup a
+// day, by UTC, so a run across midnight may make two.
+const launchDays = new Set();
+
 async function launch() {
   const t = Date.now();
+  launchDays.add(new Date().toISOString().slice(0, 10));
   const v = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP } } } });
   const c = client(v.sessionId);
   await c.until(async () => (await c.count('body[data-ready]')) > 0, 60000);
@@ -85,6 +91,7 @@ function findFiles(dir, re, out = []) {
 
 (async () => {
   if (!fs.existsSync(APP)) { console.error(`No app at ${APP}: build it first.`); process.exit(2); }
+  PORT = await new Promise((ok) => { const srv = require('net').createServer().listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => ok(port)); }); });
   const driver = spawn('tauri-driver', ['--port', String(PORT)], { env, stdio: ['ignore', 'ignore', 'pipe'] });
   let driverErr = '';
   driver.stderr.on('data', (d) => { driverErr += d; });
@@ -92,10 +99,13 @@ function findFiles(dir, re, out = []) {
     const ready = await (async () => { for (let i = 0; i < 100; i++) { try { await wd('GET', '/status'); return true; } catch { await sleep(100); } } return false; })();
     if (!ready) throw new Error('tauri-driver did not start: ' + driverErr);
 
-    // A plain Quicken copy left by a read that crashed (pid 1 is never the app's): launching sweeps it.
+    // A plain Quicken copy left by a read that crashed (pid 1 is never the app's), two hours old: launching sweeps
+    // it. Copies less than an hour old are spared, since another app's read may still be using one.
     const leftover = path.join(os.tmpdir(), 'openquickledger-quicken-1-0-0');
     fs.mkdirSync(leftover, { recursive: true });
     fs.writeFileSync(path.join(leftover, 'data'), 'a plain copy');
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000);
+    fs.utimesSync(leftover, twoHoursAgo, twoHoursAgo);
     let c = await launch();
     check('a Quicken copy left by a crash is gone after launch', !fs.existsSync(leftover));
     check('a fresh install opens on setup, with no sample data', (await c.text('#gate h1')) === 'Welcome to OpenQuickLedger'
@@ -133,10 +143,11 @@ function findFiles(dir, re, out = []) {
     check('…and opens with the key kept for it', (savedBook(dataDir)?.accounts || []).some((a) => a.name === 'Everyday Checking'));
     // An install from before the store kept book.json: put the sample book there alone, as if set up, and reopen.
     for (const f of fs.readdirSync(dataDir)) fs.rmSync(path.join(dataDir, f), { recursive: true, force: true });
+    launchDays.clear();
     fs.writeFileSync(path.join(dataDir, 'book.json'), fs.readFileSync(path.join(__dirname, '../../crates/core/fixtures/sample-book.json')));
     c = await launch();
     await c.until(async () => (await c.count('.register tbody tr[data-id]')) > 0, 10000);
-    check('the built app opens on the register', (await c.text('h1')) === 'BofA Checking', `ready in ${c.startedIn}s`);
+    check('the built app opens on the register', (await c.text('h1')) === 'Acme Checking', `ready in ${c.startedIn}s`);
     check('window title', (await c.title()) === 'OpenQuickLedger', await c.title());
     check('served from the app, not a file or web URL', /^(tauri|http:\/\/tauri\.localhost)/.test(await c.url()), await c.url());
     const menuOn = async () => {
@@ -153,7 +164,7 @@ function findFiles(dir, re, out = []) {
     check('…and turns Edit Transaction on once a row is picked', m['txn-edit'] === true && m['txn-delete'] === true && m.undo === false, JSON.stringify(m));
 
     const views = [['[data-view=bills]', 'h1', 'Bills'], ['[data-view=reports]', 'h1', 'Reports'], ['[data-view=all]', 'h1', 'All Transactions'],
-      ['#band-prefs button', 'h1', 'Preferences'], ['[data-acct=chk]', 'h1', 'BofA Checking']];
+      ['#band-prefs button', 'h1', 'Preferences'], ['[data-acct=chk]', 'h1', 'Acme Checking']];
     for (const [sel, h, want] of views) {
       await c.click(sel);
       await c.until(async () => (await c.text(h)) === want, 3000);
@@ -172,13 +183,13 @@ function findFiles(dir, re, out = []) {
       await c.until(async () => (await c.count('[data-rep-open]')) > 0, 3000);
     }
     await c.click('[data-acct=visa]');
-    await c.until(async () => (await c.text('h1')) === 'BofA Visa', 3000);
+    await c.until(async () => (await c.text('h1')) === 'Acme Visa', 3000);
     await c.click('[data-act=reconcile]');
     check('Reconcile opens its statement form', await c.until(async () => (await c.exec(() => document.querySelector('#form-dlg').open)), 3000));
     await c.exec(() => send('FormCancel'));
     await c.until(async () => !(await c.exec(() => document.querySelector('#form-dlg').open)), 3000);
     await c.click('[data-acct=chk]');
-    await c.until(async () => (await c.text('h1')) === 'BofA Checking', 3000);
+    await c.until(async () => (await c.text('h1')) === 'Acme Checking', 3000);
     const before = await c.count('.register tbody tr[data-id]');
     await c.click('[data-new]');
     await c.until(async () => (await c.count('.editing [name="edit.payee"]')) > 0);
@@ -186,9 +197,9 @@ function findFiles(dir, re, out = []) {
     await c.type('.editing [name="edit.out"]', '12.00\uE007');
     check('a new transaction is saved', await c.until(async () => (await c.count('.register tbody tr[data-id]')) === before + 1), await c.text('.msg'));
     await c.click('[data-acct=sav]');
-    await c.until(async () => (await c.text('h1')) !== 'BofA Checking', 3000);
+    await c.until(async () => (await c.text('h1')) !== 'Acme Checking', 3000);
     await c.click('[data-acct=chk]');
-    await c.until(async () => (await c.text('h1')) === 'BofA Checking', 3000);
+    await c.until(async () => (await c.text('h1')) === 'Acme Checking', 3000);
     await c.press('\uE013');
     check('↑ right after opening a register from the sidebar selects a row', await c.until(async () => (await c.count('#rows tr[aria-selected="true"]')) === 1, 3000),
       await c.exec(() => document.activeElement.tagName));
@@ -202,12 +213,12 @@ function findFiles(dir, re, out = []) {
     c = await launch();
     const look = await c.exec(() => document.documentElement.dataset.look);
     check('the chosen look survives quitting and reopening', look === 'checkbook', look);
-    check('the accounts and the new transaction survive reopening', (await c.text('h1')) === 'BofA Checking'
+    check('the accounts and the new transaction survive reopening', (await c.text('h1')) === 'Acme Checking'
       && savedBook(dataDir).accounts.find((a) => a.id === 'chk').txns.some((t) => t.payee === 'Corner Hardware'));
     const book = findFiles(home, /^book\.(db|json)$/);
     check('the old book.json became book.db, and no plain copy is left', book.length === 1 && /org\.openquickledger\.app\/book\.db$/.test(book[0])
       && findFiles(home, /^book\.json/).length === 0, book.join(', '));
-    check('a backup was made, encrypted', findFiles(dataDir, /^book-\d{4}-\d\d-\d\d\.db$/).length === 1
+    check('a backup was made a day, encrypted', [1, launchDays.size].includes(findFiles(dataDir, /^book-\d{4}-\d\d-\d\d\.db$/).length)
       && plainSqlite(findFiles(dataDir, /^book-.*\.db$/)[0]) === 'file is not a database');
 
     // Recovery key and password, through the store. The key is "printed" from the page (the Save dialog is checked
@@ -272,15 +283,15 @@ function findFiles(dir, re, out = []) {
           .find(({ x, y }) => document.elementFromPoint(x, y)?.closest('.register tbody tr[data-id]'));
       })) },
       { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
-    await sleep(1000);
+    await c.until(async () => wins() > w0, 3000);
     const w1 = wins();
     spawnSync('python3', [path.join(__dirname, 'xkey.py'), 'Escape']);
-    await sleep(500);
+    await c.until(async () => wins() < w1, 3000);
     const w2 = wins();
     // The command returns once its menu closes (it runs on the main thread, as a Mac menu does).
     await c.exec(() => { window.__ctx = 'asked'; window.__TAURI__.core.invoke('context_menu', { items: [['txn-edit', 'Edit Transaction'], ['', '']] })
       .then(() => { window.__ctx = 'shown'; }, (e) => { window.__ctx = `error: ${e}`; }); });
-    await sleep(1000);
+    await c.until(async () => wins() > w2, 3000);
     spawnSync('python3', [path.join(__dirname, 'xkey.py'), 'Escape']);
     await c.until(async () => (await c.exec(() => window.__ctx)) !== 'asked', 3000);
     const ctx = await c.exec(() => window.__ctx);
@@ -300,7 +311,6 @@ function findFiles(dir, re, out = []) {
     check('Print or Save as PDF… on a report opens the Print dialog', printDlg && closed, `dialog ${printDlg ? 'opened' : 'not found'}; closed ${closed}`);
 
     await c.exec(() => { location.href = location.pathname + '?sample#setup'; });
-    await sleep(1500);
     await c.until(async () => (await c.count('[data-key-save]')) > 0, 30000);
     await c.click('[data-key-save]');
     // The Save dialog is the system's own (GTK here, AppKit on the Mac). WebDriver can't reach it, so type a place into
@@ -309,13 +319,21 @@ function findFiles(dir, re, out = []) {
     const none = findFiles(home, /recovery key|my-key/i).length === 0;
     const target = path.join(home, 'Papers', 'my-key.txt');
     fs.mkdirSync(path.dirname(target));
-    await sleep(1500);
-    spawnSync('python3', [path.join(__dirname, 'xkey.py'), 'ctrl+a', `text:${target}`, 'Return']);
-    const written = await c.until(async () => fs.existsSync(target), 5000);
+    // The dialog can be up before its name field takes keys, and nothing outside GTK says when it does, so type the
+    // place again while the dialog is still up. Ctrl+A makes each try replace the last.
+    const open = () => /"Save your recovery key"/.test(spawnSync('xwininfo', ['-root', '-tree']).stdout);
+    let tries = 0;
+    let written = false;
+    while (!written && tries < 5 && (tries === 0 || open())) {
+      tries++;
+      spawnSync('python3', [path.join(__dirname, 'xkey.py'), 'ctrl+a', `text:${target}`, 'Return']);
+      written = await c.until(async () => fs.existsSync(target), 2000);
+    }
+    written ||= await c.until(async () => fs.existsSync(target), 3000);
     const note = await c.until(async () => (await c.text('#g-cont-note')).startsWith('Saved as'), 3000) && await c.text('#g-cont-note');
     check('Save as a file… opens the Save dialog, writes nothing until a place is chosen, then writes there', dialog && none && written
       && fs.readFileSync(target, 'utf8').includes('K7QM-4TRX-9W2H-PZ3N-6YDF-8BCA') && note === 'Saved as “my-key.txt” in your Papers folder. You can continue.',
-      `dialog ${dialog ? 'open' : 'not found'}; written ${written}; note “${await c.text('#g-cont-note')}”`);
+      `dialog ${dialog ? 'open' : 'not found'}; written ${written} after ${tries} ${tries === 1 ? 'try' : 'tries'}; note “${await c.text('#g-cont-note')}”`);
     check('sample mode never touches the real keys', fs.readFileSync(path.join(dataDir, 'book.keys'), 'utf8') === keysBefore);
     await c.quit();
   } catch (e) {

@@ -17,7 +17,7 @@
 - [x] Add missing transaction / Edit from the reconcile list; Undo throughout
 - [x] Both looks at 1280x800 and 1920x1080 (`.impeccable/review/05/`); detector clean on a static snapshot of the view
 
-## Worked sample (BofA Visa, sample data)
+## Worked sample (Acme Visa, sample data)
 
 Statement of 12/8/2026: previous balance 1,996.46; payment 1,102.65; charges 64.20, 82.15, 23.48, 58.40, 15.49; interest 14.32; new balance 1,151.85. Netflix (15.49) starts unticked, so the difference starts at 15.49 and the hint points at it. Home Depot (Dec 9) is after the statement date.
 

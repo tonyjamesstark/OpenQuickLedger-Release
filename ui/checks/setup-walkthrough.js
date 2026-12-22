@@ -10,8 +10,10 @@ const [url, out] = process.argv.slice(2);
 const fx = (n) => path.join(__dirname, 'fixtures', n);
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
-const d = new Date();
-const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// A run that crosses midnight may see either day.
+const started = isoDay(new Date());
+const today = () => [started, isoDay(new Date())];
 // The recovery key step: print it (window.print stubbed), then Continue.
 const keyStep = async (p) => {
   await p.evaluate(() => { window.print = () => {}; });
@@ -48,7 +50,7 @@ const newPage = async (b) => settle(await (await b.newContext({ viewport: { widt
   await shot('setup-1-welcome');
   await p.click('#gate [data-setup-go=start]');
   check('three ways to start', (await p.$$('#gate .rep-pick')).length === 3);
-  p.once('dialog', (d) => d.dismiss());
+  await p.evaluate(() => { window.oqlQuickenFile = null; });
   await p.click('[data-setup-quicken]');
   await p.idle();
   check('Quicken file: cancelling the picker says so', (await txt('#gate .gate-note')) === 'No file was chosen.');
@@ -57,7 +59,7 @@ const newPage = async (b) => settle(await (await b.newContext({ viewport: { widt
   // Bank files: each makes its account
   await p.click('#gate [data-setup-go=bank]');
   check('bank: Continue waits for an account', await p.$eval('#gate [data-setup-go=look]', (x) => x.disabled));
-  await file('bofa-checking.qfx');
+  await file('acme-checking.qfx');
   check('first file: sets up its account', (await txt('#form-dlg h2')) === 'Set up the account for this file');
   check('name and kind come from the file', (await p.inputValue('#f-name')) === 'Checking ending 4821' && (await p.inputValue('#f-type')) === 'checking');
   check('balance comes from the file', (await p.inputValue('#f-bal')) === '4,167.89');
@@ -78,7 +80,7 @@ const newPage = async (b) => settle(await (await b.newContext({ viewport: { widt
   await p.fill('#f-name', 'Costco Visa');
   await p.fill('#f-bal', '');
   await p.keyboard.press('Enter');
-  await file('bofa-visa.csv');
+  await file('acme-visa.csv');
   check('a .csv during setup: a new account is the choice', (await p.inputValue('#f-acct')) === 'new');
   await p.click('#form-dlg [data-form-cancel]');
   check('card made; empty balance keeps the file’s total', await (async () => { const a = (await p.book()).accounts.find((x) => x.name === 'Costco Visa'); return a.kind === 'card' && a.opening === 0 && a.acctNo === '7712'; })());
@@ -167,17 +169,9 @@ const newPage = async (b) => settle(await (await b.newContext({ viewport: { widt
     && !!(await p.$('.register tr.editing')));
   await p.keyboard.press('Escape');
 
-  // Every key in the browser's table is the key on its menu item, and every menu key is in the table
-  const rs = fs.readFileSync(path.join(__dirname, '..', '..', 'src-tauri', 'src', 'menu.rs'), 'utf8');
-  const fromMenu = Object.fromEntries([...rs.matchAll(/keyed\("([\w-]+)", "[^"]*", "([^"]+)"\)/g)].map(([, id, k]) => [
-    (k.includes('Alt+') ? 'alt+' : '') + (k.includes('Shift+') ? 'shift+' : '') + k.split('+').at(-1).toLowerCase(), id]));
-  const table = await p.evaluate(() => keys);
-  check('menu keys and the browser key table agree', JSON.stringify(Object.entries(fromMenu).sort()) === JSON.stringify(Object.entries(table).sort()),
-    JSON.stringify(fromMenu));
-
   // A file with a duplicated transaction makes its account with the file's balance
   const dupFile = path.join(out, 'dup-4999.qfx');
-  const qfx = fs.readFileSync(fx('bofa-checking.qfx'), 'utf8').replace('000012344821', '000012344999');
+  const qfx = fs.readFileSync(fx('acme-checking.qfx'), 'utf8').replace('000012344821', '000012344999');
   const first = qfx.match(/<STMTTRN>[\s\S]*?<\/STMTTRN>\n/)[0];
   fs.writeFileSync(dupFile, qfx.replace(first, first + first));
   await p.setInputFiles('#import-file', dupFile);
@@ -228,7 +222,7 @@ const newPage = async (b) => settle(await (await b.newContext({ viewport: { widt
   await p.keyboard.press('Enter');
   check('reopen: the saved password opens it', !(await p.evaluate(() => document.body.classList.contains('gated'))));
   const sec = (await p.book()).security;
-  check('reopen: recovery key kept, made today by the clock', !!sec.keyHash && sec.keySaved === today, JSON.stringify(sec));
+  check('reopen: recovery key kept, made today by the clock', !!sec.keyHash && today().includes(sec.keySaved), JSON.stringify(sec));
 
   // A damaged saved book
   for (const [what, text] of [['not JSON', '{oops'], ['the wrong shape', '{}'], ['accounts not a list', '{"seq":1,"accounts":5}']]) {
@@ -262,7 +256,7 @@ const newPage = async (b) => settle(await (await b.newContext({ viewport: { widt
   await p2.click('#gate [data-setup-go=start]');
   await p2.click('#gate [data-setup-go=bank]');
   await p2.click('[data-setup-file]');
-  await p2.setInputFiles('#import-file', fx('bofa-checking.qfx'));
+  await p2.setInputFiles('#import-file', fx('acme-checking.qfx'));
   await p2.waitForSelector('#form-dlg[open] h2');
   await p2.idle();
   await p2.selectOption('#f-acct', (await p2.$eval('#f-acct option', (o) => o.value)));

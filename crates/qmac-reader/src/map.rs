@@ -29,6 +29,8 @@ pub enum Status {
 #[derive(Debug, Serialize)]
 pub struct Account {
     pub pk: i64,
+    /// Quicken's own lasting ID for the account (ZGUID); empty when the file has none.
+    pub guid: String,
     pub name: String,
     pub kind: Kind,
     /// Quicken's type name, e.g. CHECKING.
@@ -55,6 +57,8 @@ pub struct Line {
 #[derive(Debug, Serialize)]
 pub struct Txn {
     pub pk: i64,
+    /// Quicken's own lasting ID for the transaction (ZGUID); empty when the file has none.
+    pub guid: String,
     pub date: String,
     pub num: String,
     pub payee: String,
@@ -70,6 +74,8 @@ pub struct Txn {
 #[derive(Debug, Serialize)]
 pub struct Schedule {
     pub pk: i64,
+    /// Quicken's own lasting ID for the bill (its transaction's ZGUID); empty when the file has none.
+    pub guid: String,
     pub account: i64,
     pub payee: String,
     pub amt: i64,
@@ -78,6 +84,14 @@ pub struct Schedule {
     pub next: String,
     /// weekly, biweekly, monthly, quarterly, semiannual or yearly; None when the rule isn't one of those.
     pub repeat: Option<String>,
+    /// The repeat is only the nearest the app follows: the rule names an nth weekday, the last day, several days.
+    pub rough: bool,
+    /// The last date it may come (UNTIL), when the rule has one.
+    pub until: Option<String>,
+    /// The rule stops after a number of times (COUNT); the file doesn't say how many are left.
+    pub counted: bool,
+    /// The day of the month it falls on, when the rule names one (a short month moves it earlier).
+    pub day: Option<u32>,
     pub rrule: String,
 }
 
@@ -115,8 +129,8 @@ pub struct Seen {
 }
 
 /// Seconds since 2001-01-01 UTC -> the date. Quicken 2017 stores a date at 12:00 UTC on that day (seen in a file it
-/// wrote, 2026-12-14). Shifting by 11 hours before taking the day also reads local midnight as that day, from UTC-11
-/// to UTC+10, in case some versions store that.
+/// wrote, 2026-12-14). Shifting by 11 hours before taking the day also reads local midnight as that day, from UTC-12
+/// to UTC+11, in case some versions store that.
 pub fn date(secs: f64) -> String {
     let days = ((secs + 39_600.0) / 86_400.0).floor() as i64 + 11_323;
     civil(days)
@@ -146,6 +160,8 @@ pub fn cents(v: &V) -> Option<(i64, bool)> {
     let text = match v {
         V::Null => return None,
         V::Int(i) => return i.checked_mul(100).map(|c| (c, false)),
+        // ponytail: Core Data can store a Decimal as a binary REAL. Its shortest decimal text is read as digits,
+        // never computed with; a value beyond f64's 15 significant digits can't come out exact.
         V::Real(f) => format!("{f}"),
         V::Text(t) => t.trim().to_string(),
         V::Blob(_) => return None,
@@ -182,7 +198,13 @@ pub fn kind(type_names: &[String]) -> Kind {
             "CREDITCARD" | "CREDITLINE" => Kind::Card,
             "ASSET" | "HOUSE" | "VEHICLE" => Kind::Asset,
             "LIABILITY" | "LOAN" | "MORTGAGE" | "HOMEEQUITY" => Kind::Debt,
-            n if n.starts_with("BROKERAGE") || n.starts_with("RETIREMENT") || n.contains("401K") || n.contains("IRA") => Kind::Investment,
+            n if n.starts_with("BROKERAGE")
+                || n.starts_with("RETIREMENT")
+                || n.contains("401K")
+                || n.contains("IRA") =>
+            {
+                Kind::Investment
+            }
             _ => continue,
         };
     }
@@ -203,7 +225,11 @@ impl<'a> Ctx<'a> {
         match cents(v) {
             Some((c, dropped)) => {
                 if dropped {
-                    let raw = match v { V::Real(f) => format!("{f}"), V::Text(t) => t.clone(), _ => String::new() };
+                    let raw = match v {
+                        V::Real(f) => format!("{f}"),
+                        V::Text(t) => t.clone(),
+                        _ => String::new(),
+                    };
                     self.seen.sub_cent.push((at(), raw));
                 }
                 c
@@ -237,11 +263,14 @@ impl<'a> Ctx<'a> {
     fn lines(&mut self, txn: i64, where_: &str) -> Vec<(Line, Row<'a>)> {
         let mut entries = self.entries.get(&txn).cloned().unwrap_or_default();
         entries.sort_by_key(|e| (e.get("ZSEQUENCENUMBER").int().unwrap_or(0), e.pk()));
-        entries.into_iter().map(|e| {
-            let amt = self.money(e.get("ZAMOUNT"), || format!("{where_}, split line"));
-            let cat = e.get("ZCATEGORYTAG").int().and_then(|c| self.cats.get(&c).cloned()).unwrap_or_default();
-            (Line { cat, memo: e.text("ZNOTE"), amt, transfer: None, leg: None }, e)
-        }).collect()
+        entries
+            .into_iter()
+            .map(|e| {
+                let amt = self.money(e.get("ZAMOUNT"), || format!("{where_}, split line"));
+                let cat = e.get("ZCATEGORYTAG").int().and_then(|c| self.cats.get(&c).cloned()).unwrap_or_default();
+                (Line { cat, memo: e.text("ZNOTE"), amt, transfer: None, leg: None }, e)
+            })
+            .collect()
     }
 }
 
@@ -259,8 +288,11 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
         }
     }
     let mut cx = Ctx { st, seen: Seen::default(), cats: HashMap::new(), entries };
-    let cat_pks: Vec<i64> = st.rows("ZTAG").filter(|r| st.is_a(st.entity_of(r), "CategoryTag")
-        && r.get("ZDELETIONCOUNT").int().unwrap_or(0) == 0).map(|r| r.pk()).collect();
+    let cat_pks: Vec<i64> = st
+        .rows("ZTAG")
+        .filter(|r| st.is_a(st.entity_of(r), "CategoryTag") && r.get("ZDELETIONCOUNT").int().unwrap_or(0) == 0)
+        .map(|r| r.pk())
+        .collect();
     for pk in &cat_pks {
         let path = cx.cat_path(*pk);
         cx.cats.insert(*pk, path);
@@ -268,8 +300,11 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
     let mut categories: Vec<String> = cx.cats.values().filter(|c| !c.is_empty()).cloned().collect();
     categories.sort();
     categories.dedup();
-    let mut income: Vec<String> = cat_pks.iter().filter(|pk| st.by_pk("ZTAG", **pk).and_then(|r| r.get("ZTYPE").int()) == Some(2))
-        .filter_map(|pk| cx.cats.get(pk).filter(|c| !c.is_empty()).cloned()).collect();
+    let mut income: Vec<String> = cat_pks
+        .iter()
+        .filter(|pk| st.by_pk("ZTAG", **pk).and_then(|r| r.get("ZTYPE").int()) == Some(2))
+        .filter_map(|pk| cx.cats.get(pk).filter(|c| !c.is_empty()).cloned())
+        .collect();
     income.sort();
     income.dedup();
 
@@ -297,8 +332,16 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
         }
         let no = a.text("ZONLINEBANKINGACCOUNTNUMBER");
         accounts.push(Account {
-            pk: a.pk(), name: a.text("ZNAME"), kind: kind(&types), type_name, active: a.get("ZACTIVE").int() != Some(0),
-            opening: 0, notes: a.text("ZNOTES"), acct_no: (!no.is_empty()).then_some(no), txns: vec![],
+            pk: a.pk(),
+            guid: a.text("ZGUID"),
+            name: a.text("ZNAME"),
+            kind: kind(&types),
+            type_name,
+            active: a.get("ZACTIVE").int() != Some(0),
+            opening: 0,
+            notes: a.text("ZNOTES"),
+            acct_no: (!no.is_empty()).then_some(no),
+            txns: vec![],
         });
     }
     let acct_index: HashMap<i64, usize> = accounts.iter().enumerate().map(|(i, a)| (a.pk, i)).collect();
@@ -306,9 +349,10 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
     // Entry ZQUICKENID -> (account pk, transaction pk), for transfers that name their other side's entry.
     let mut entry_owner: HashMap<i64, (i64, i64)> = HashMap::new();
     let txn_rows: Vec<Row> = st.rows("ZTRANSACTION").collect();
-    for e in st.rows("ZCASHFLOWTRANSACTIONENTRY") {
+    for e in st.rows("ZCASHFLOWTRANSACTIONENTRY").filter(|e| e.get("ZDELETIONCOUNT").int().unwrap_or(0) == 0) {
         if let (Some(q), Some(p)) = (e.get("ZQUICKENID").int(), e.get("ZPARENT").int()) {
-            if let Some(acct) = st.by_pk("ZTRANSACTION", p).and_then(|t| t.get("ZACCOUNT").int()) {
+            let live = st.by_pk("ZTRANSACTION", p).filter(|t| t.get("ZDELETIONCOUNT").int().unwrap_or(0) == 0);
+            if let Some(acct) = live.and_then(|t| t.get("ZACCOUNT").int()) {
                 entry_owner.insert(q, (acct, p));
             }
         }
@@ -331,25 +375,37 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
         }
         let entered = t.get("ZENTEREDDATE").real();
         let posted = t.get("ZPOSTEDDATE").real();
-        let when = posted.or(entered).unwrap_or(0.0);
-        let d = date(when);
+        let when = posted.or(entered);
+        // No date at all: left empty, so the import reports it instead of dating it 2001-01-01.
+        let d = when.map(date).unwrap_or_default();
         let acct_name = accounts[ai].name.clone();
         let where_ = format!("{acct_name}, {d}");
         let amt = cx.money(t.get("ZAMOUNT"), || where_.clone());
-        let payee = t.get("ZUSERPAYEE").int().and_then(|p| st.by_pk("ZUSERPAYEE", p)).map(|p| p.text("ZNAME")).unwrap_or_default();
+        let payee = t
+            .get("ZUSERPAYEE")
+            .int()
+            .and_then(|p| st.by_pk("ZUSERPAYEE", p))
+            .map(|p| p.text("ZNAME"))
+            .unwrap_or_default();
         let mut lines = cx.lines(t.pk(), &where_);
         // Transfer lines: the other account, from the entry's ZTRANSFER (the other side's entry), else the
         // transaction's target or send account.
         let own = accounts[ai].pk;
-        let target = [t.get("ZTARGETACCOUNT").int(), t.get("ZSENDACCOUNT").int()].into_iter().flatten().find(|&x| x != own);
+        let target =
+            [t.get("ZTARGETACCOUNT").int(), t.get("ZSENDACCOUNT").int()].into_iter().flatten().find(|&x| x != own);
         let mut pair = None;
+        // A line that names another side no longer in the file (deleted, or in its own account).
+        let mut dangling = false;
         for (l, e) in &mut lines {
-            let other = e.get("ZTRANSFER").text().and_then(|x| x.trim().parse::<i64>().ok()).and_then(|q| entry_owner.get(&q))
-                .filter(|(acct, _)| *acct != own);
-            if let Some(&(acct, txn)) = other {
-                l.transfer = Some(acct);
-                l.leg = Some(txn);
-                pair = Some((acct, txn));
+            let named = e.get("ZTRANSFER").text().and_then(|x| x.trim().parse::<i64>().ok()).filter(|&q| q != 0);
+            let other = named.and_then(|q| entry_owner.get(&q)).filter(|(acct, _)| *acct != own);
+            match other {
+                Some(&(acct, txn)) => {
+                    l.transfer = Some(acct);
+                    l.leg = Some(txn);
+                    pair = Some((acct, txn));
+                }
+                None => dangling |= named.is_some(),
             }
         }
         if lines.is_empty() {
@@ -358,16 +414,31 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
         if lines.len() == 1 && lines[0].0.transfer.is_none() {
             if let Some(x) = target {
                 lines[0].0.transfer = Some(x);
+                dangling = false;
             }
         }
         let lines: Vec<Line> = lines.into_iter().map(|(l, _)| l).collect();
         if st.is_a(ent, "SmartCashFlowTransaction") {
             let rrule = patterns.get(&t.pk()).cloned().unwrap_or_default();
-            let repeat = crate::rrule::repeat(&rrule);
-            if repeat.is_none() {
+            let r = crate::rrule::read(&rrule);
+            if r.repeat.is_none() || r.rough || r.until.is_some() || r.counted {
                 cx.seen.rrules.push(rrule.clone());
             }
-            schedules.push(Schedule { pk: t.pk(), account: own, payee, amt, lines, next: d, repeat, rrule });
+            schedules.push(Schedule {
+                pk: t.pk(),
+                guid: t.text("ZGUID"),
+                account: own,
+                payee,
+                amt,
+                lines,
+                next: d,
+                repeat: r.repeat,
+                rough: r.rough,
+                until: r.until,
+                counted: r.counted,
+                day: r.day,
+                rrule,
+            });
             continue;
         }
         if let Some(&acct) = openings.get(&t.pk()) {
@@ -381,11 +452,16 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
                 cx.seen.posted_differs += 1;
             }
         }
-        *cx.seen.times.entry(time_of_day(when)).or_default() += 1;
+        if let Some(w) = when {
+            *cx.seen.times.entry(time_of_day(w)).or_default() += 1;
+        }
         let rs = t.get("ZRECONCILESTATUS").int().unwrap_or(0);
         let over = t.get("ZUSERSTATUSOVERRIDE").int();
-        *cx.seen.statuses.entry(format!("{rs}/{}", over.map(|o| o.to_string()).unwrap_or_else(|| "-".into()))).or_default() += 1;
-        // ponytail: the code meanings are assumed until his file shows them (02 §7); the report lists what it saw.
+        *cx.seen
+            .statuses
+            .entry(format!("{rs}/{}", over.map(|o| o.to_string()).unwrap_or_else(|| "-".into())))
+            .or_default() += 1;
+        // ponytail: the code meanings are assumed until the user's file shows them (02 §7); the report lists what it saw.
         let status = match rs {
             2 => Status::Reconciled,
             1 => Status::Cleared,
@@ -394,83 +470,93 @@ pub fn map(st: &Staging) -> (Quicken, Seen) {
         if lines.len() == 1 && lines[0].transfer.is_some() && pair.is_none() {
             pair = lines[0].transfer.map(|a| (a, 0));
         }
-        accounts[ai].txns.push(Txn { pk: t.pk(), date: d, num: t.text("ZCHECKNUMBER"), payee, memo: t.text("ZNOTE"), amt,
-            status, lines, pair });
+        if dangling {
+            cx.seen.unpaired.push((acct_name.clone(), d.clone(), amt));
+        }
+        accounts[ai].txns.push(Txn {
+            pk: t.pk(),
+            guid: t.text("ZGUID"),
+            date: d,
+            num: t.text("ZCHECKNUMBER"),
+            payee,
+            memo: t.text("ZNOTE"),
+            amt,
+            status,
+            lines,
+            pair,
+        });
     }
 
-    // Transfers known only by the other account: find the leg there with the opposite amount, nearest date.
-    let index: HashMap<i64, usize> = accounts.iter().enumerate().map(|(i, a)| (a.pk, i)).collect();
-    let mut fixes = vec![];
-    for (ai, a) in accounts.iter().enumerate() {
-        for (ti, t) in a.txns.iter().enumerate() {
-            let Some((other, 0)) = t.pair else { continue };
-            let Some(&oi) = index.get(&other) else { continue };
-            let found = accounts[oi].txns.iter().filter(|o| o.amt == -t.amt && o.lines.len() == 1
-                && o.lines[0].transfer == Some(a.pk)).min_by_key(|o| (o.date.as_str() != t.date.as_str(), o.pk));
-            fixes.push((ai, ti, found.map(|o| o.pk)));
-        }
-    }
-    for (ai, ti, found) in fixes {
-        let t = &mut accounts[ai].txns[ti];
-        match found {
-            Some(pk) => t.pair = t.pair.map(|(a, _)| (a, pk)),
-            None => {
-                let name = accounts[ai].name.clone();
-                let t = &accounts[ai].txns[ti];
-                cx.seen.unpaired.push((name, t.date.clone(), t.amt));
-            }
-        }
-    }
+    pair_by_account(&mut accounts, &mut cx.seen);
     for a in &mut accounts {
         a.txns.sort_by(|x, y| x.date.cmp(&y.date).then(x.pk.cmp(&y.pk)));
     }
     (Quicken { accounts, categories, income, schedules }, cx.seen)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates_read_as_quicken_stores_them() {
-        assert_eq!(date(818_942_400.0), "2026-12-14", "12:00 UTC, as Quicken 2017 wrote 12/14/26");
-        assert_eq!(date(0.0), "2001-01-01");
-        assert_eq!(date(818_553_600.0), "2026-12-10");
-        assert_eq!(date(818_553_600.0 + 10.0 * 3600.0), "2026-12-10", "Hawaii midnight");
-        assert_eq!(date(818_553_600.0 - 10.0 * 3600.0), "2026-12-10", "Sydney midnight");
-        assert_eq!(date(818_553_600.0 + 5.0 * 3600.0), "2026-12-10", "US Eastern midnight");
-        assert_eq!(date(818_553_600.0 - 3600.0), "2026-12-10", "Central European midnight");
-        assert_eq!(date(-86_400.0), "2000-12-31");
+/// Transfers known only by the other account: each takes the leg there with the opposite amount that names this
+/// account back, nearest in date first, and no leg is taken twice.
+fn pair_by_account(accounts: &mut [Account], seen: &mut Seen) {
+    let index: HashMap<i64, usize> = accounts.iter().enumerate().map(|(i, a)| (a.pk, i)).collect();
+    // (days apart, this leg, the other leg), each leg as (account index, transaction index).
+    let mut options = vec![];
+    for (ai, a) in accounts.iter().enumerate() {
+        for (ti, t) in a.txns.iter().enumerate() {
+            let Some((other, 0)) = t.pair else { continue };
+            let Some(&oi) = index.get(&other) else { continue };
+            for (oti, o) in accounts[oi].txns.iter().enumerate() {
+                let free = matches!(o.pair, Some((x, p)) if x == a.pk && (p == 0 || p == t.pk));
+                if o.amt == -t.amt && o.lines.len() == 1 && o.lines[0].transfer == Some(a.pk) && free {
+                    options.push(((day(&t.date) - day(&o.date)).abs(), (ai, ti), (oi, oti)));
+                }
+            }
+        }
     }
-
-    #[test]
-    fn decimals_become_exact_cents() {
-        let c = |v: V| cents(&v);
-        assert_eq!(c(V::Real(-68.4)), Some((-6840, false)));
-        assert_eq!(c(V::Real(0.1 + 0.2)), Some((30, false)));
-        assert_eq!(c(V::Real(0.28999999999999998)), Some((29, false)));
-        assert_eq!(c(V::Text("1612.88".into())), Some((161_288, false)));
-        assert_eq!(c(V::Text("-0.005".into())), Some((-1, true)));
-        assert_eq!(c(V::Text("12.341".into())), Some((1234, true)));
-        assert_eq!(c(V::Int(25)), Some((2500, false)));
-        assert_eq!(c(V::Text("abc".into())), None);
-        assert_eq!(c(V::Null), None);
+    options.sort_by_key(|&(apart, (ai, ti), (oi, oti))| {
+        (
+            apart,
+            accounts[ai].txns[ti].pk.min(accounts[oi].txns[oti].pk),
+            accounts[ai].txns[ti].pk.max(accounts[oi].txns[oti].pk),
+        )
+    });
+    let mut taken: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+    for (_, me, other) in options {
+        match (taken.get(&me), taken.get(&other)) {
+            (None, None) => {
+                taken.insert(me, other);
+                taken.insert(other, me);
+            }
+            _ => continue,
+        }
     }
-
-    #[test]
-    fn an_account_type_is_found_down_its_parents_and_unknown_ones_are_other() {
-        let k = |t: &[&str]| kind(&t.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(k(&["BROKERAGE"]), Kind::Investment);
-        assert_eq!(k(&["RETIREMENT ACCOUNT"]), Kind::Investment);
-        assert_eq!(k(&["ROLLOVER IRA"]), Kind::Investment);
-        assert_eq!(k(&["MY 401K"]), Kind::Investment);
-        assert_eq!(k(&["SOMETHING NEW", "SAVINGS"]), Kind::Savings, "the parent type decides when the child is unknown");
-        assert_eq!(k(&["SOMETHING NEW"]), Kind::Other);
-        assert_eq!(k(&[]), Kind::Other);
-    }
-
-    #[test]
-    fn an_amount_stored_as_binary_has_no_cents() {
-        assert_eq!(cents(&V::Blob(vec![1, 2])), None);
+    for ai in 0..accounts.len() {
+        for ti in 0..accounts[ai].txns.len() {
+            let Some((other, 0)) = accounts[ai].txns[ti].pair else { continue };
+            match taken.get(&(ai, ti)) {
+                Some(&(oi, oti)) => {
+                    let pk = accounts[oi].txns[oti].pk;
+                    accounts[ai].txns[ti].pair = Some((other, pk));
+                }
+                None => {
+                    let t = &accounts[ai].txns[ti];
+                    seen.unpaired.push((accounts[ai].name.clone(), t.date.clone(), t.amt));
+                }
+            }
+        }
     }
 }
+
+/// YYYY-MM-DD -> days since 1970-01-01; 0 for anything else.
+fn day(d: &str) -> i64 {
+    let mut p = d.splitn(3, '-').map(|x| x.parse::<i64>().ok());
+    let (Some(Some(y)), Some(Some(m)), Some(Some(dd))) = (p.next(), p.next(), p.next()) else { return 0 };
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + dd - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+#[cfg(test)]
+mod tests;

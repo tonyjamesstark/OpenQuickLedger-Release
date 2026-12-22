@@ -9,7 +9,7 @@ test plus hand checks.
 
 `src-tauri/e2e/app-e2e.js`: tauri-driver + WebKitWebDriver, plain W3C WebDriver over `fetch`
 (no npm packages), throwaway HOME per run, starts Xvfb itself when there is no display.
-Run: `(cd src-tauri && cargo build --release) && node src-tauri/e2e/app-e2e.js`
+Run: `(cd src-tauri && cargo build --release --features e2e) && node src-tauri/e2e/app-e2e.js`
 
 ## Tasks
 

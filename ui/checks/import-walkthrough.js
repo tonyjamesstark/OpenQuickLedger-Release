@@ -1,6 +1,6 @@
 // Import walkthrough (ticket 07). Start the dev server (target/debug/oql_devserver 8765), then run:
 // NODE_PATH=<dir with playwright> node ui/checks/import-walkthrough.js http://127.0.0.1:8765/index.html?sample <screenshot dir>
-// Files in ui/checks/fixtures are invented, in Bank of America's download formats.
+// Files in ui/checks/fixtures are invented, in a typical bank's download formats.
 const { webkit } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -47,19 +47,19 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   const countBefore = await rows();
   await p.click('[data-act=import]');
   check('Import file… opens a short how-to with a drop area', (await txt('#form-dlg h2')) === 'Import a bank file'
-    && (await txt('#form-dlg .form-note')).includes('Bank of America') && !!(await p.$('#form-dlg .dropzone')));
+    && (await txt('#form-dlg .form-note')).includes('your bank’s website') && !!(await p.$('#form-dlg .dropzone')));
   check('focus starts on Choose file…', await p.evaluate(() => document.activeElement.matches('[data-imp-choose]')));
   await shot('07-help');
   await p.click('[data-form-cancel]');
 
-  await drop('bofa-checking.qfx', fs.readFileSync(fx('bofa-checking.qfx'), 'utf8'));
+  await drop('acme-checking.qfx', fs.readFileSync(fx('acme-checking.qfx'), 'utf8'));
   check('dragging a file over the window shows where to drop it', (await p.evaluate(() => window.__overlay)) === 'grid');
-  check('QFX for account ending 4821 goes to BofA Checking without asking', (await txt('#form-dlg h2')) === 'Imported into BofA Checking');
+  check('QFX for account ending 4821 goes to Acme Checking without asking', (await txt('#form-dlg h2')) === 'Imported into Acme Checking');
   const sum = await txt('.imp-sum');
   check('summary: 3 new, 10 matched', /^3 new transactions/.test(sum) && sum.includes('10 matched ones you had typed in'), sum);
   check('summary: one new has no category', sum.includes('One has no category yet'));
   check('summary: download paid the scheduled City Water bill', sum.includes('Paid the City Water bill you had scheduled. Next due Jan 6, 2027.'));
-  check('summary gives the file and its dates', (await txt('#form-dlg header p')) === 'From “bofa-checking.qfx”, Dec 1 to Dec 10.');
+  check('summary gives the file and its dates', (await txt('#form-dlg header p')) === 'From “acme-checking.qfx”, Dec 1 to Dec 10.');
   await shot('07-summary');
 
   // Story 23: marks, matching, filters
@@ -90,7 +90,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   check('balance moves by the 3 new ones only (−68.40 −300.00 −23.17)', Math.round((parseFloat(before.replace(/[$,]/g, '')) - 391.57) * 100) === Math.round(parseFloat(after.replace(/[$,]/g, '')) * 100), `${before} → ${after}`);
   check('register header says when the last import was', (await txt('.sheet-head .sub')).includes('last import Dec 10'));
   check('notice: 3 new and 10 matched not reviewed', (await txt('.dl-notice')).startsWith('3 new and 10 matched from the bank are not reviewed yet.'));
-  check('sidebar dot on BofA Checking', (await p.$eval('[data-acct=chk] .dl-dot .sr', (x) => x.textContent)) === ', 13 not reviewed');
+  check('sidebar dot on Acme Checking', (await p.$eval('[data-acct=chk] .dl-dot .sr', (x) => x.textContent)) === ', 13 not reviewed');
   await p.click('.dl-notice [data-imp-show]');
   check('Show them: Not reviewed filter', (await p.inputValue('[name="filter.status"]')) === 'unrev' && (await rows()) === 13);
 
@@ -110,16 +110,16 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await p.selectOption('[name="filter.status"]', 'any');
 
   // Duplicates
-  await choose(fx('bofa-checking.qfx'));
+  await choose(fx('acme-checking.qfx'));
   check('the same file again: nothing doubled, said plainly', (await txt('#form-dlg h2')) === 'Nothing new in this file'
-    && (await txt('#form-dlg header p')).startsWith('All 13 transactions in “bofa-checking.qfx” are already in BofA Checking. If you expected new ones'));
+    && (await txt('#form-dlg header p')).startsWith('All 13 transactions in “acme-checking.qfx” are already in Acme Checking. If you expected new ones'));
   await p.click('#form-dlg [type=submit]');
   check('…and no rows added', (await rows()) === countBefore + 3);
 
   // A file with a date the bank wrote wrongly (here, a letter that isn't ASCII): the rest still reads
-  await drop('odd-date.qfx', fs.readFileSync(fx('bofa-checking.qfx'), 'utf8').replace(/<DTPOSTED>\d+/, '<DTPOSTED>2026120é'));
+  await drop('odd-date.qfx', fs.readFileSync(fx('acme-checking.qfx'), 'utf8').replace(/<DTPOSTED>\d+/, '<DTPOSTED>2026120é'));
   check('a wrongly written date: that line left out and said so, the rest read', (await txt('#form-dlg h2')) === 'Nothing new in this file'
-    && (await txt('#form-dlg header p')).startsWith('All 12 transactions in “odd-date.qfx” are already in BofA Checking. 1 other line couldn’t be read and was left out.'),
+    && (await txt('#form-dlg header p')).startsWith('All 12 transactions in “odd-date.qfx” are already in Acme Checking. 1 other line couldn’t be read and was left out.'),
     await txt('#form-dlg header p'));
   await p.click('#form-dlg [type=submit]');
 
@@ -137,7 +137,9 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   check('lands in the account it went to', (await txt('h1')) === 'Costco Citi Visa');
   const costco = await row('Costco');
   check('new Costco charge categorised like the last one', !!costco);
-  await p.editBook((D) => { const t = D.accounts.find((a) => a.id === 'citi').txns.find((x) => x.unrev === 'new'); t.fitid = 'moved'; });
+  // The bank's ids are not what keeps a row from coming in twice (the same date, amount and wording is enough), so
+  // take the new one out for the file to have something to add again.
+  await p.editBook((D) => { const a = D.accounts.find((x) => x.id === 'citi'); a.txns = a.txns.filter((x) => x.unrev !== 'new'); });
   await p.click('[data-acct=chk]');
   await choose(fx('costco-citi-7712.qfx'));
   check('the account number is remembered next time', (await txt('#form-dlg h2')) !== 'Which account is this file for?' && (await txt('#form-dlg h2')).includes('Costco Citi Visa'), await txt('#form-dlg h2'));
@@ -147,7 +149,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   // CSV with no account number, one unreadable line
   await p.click('[data-acct=visa]');
   const visaRows = await rows();
-  await choose(fx('bofa-visa.csv'));
+  await choose(fx('acme-visa.csv'));
   check('CSV: asks which account, current one chosen', (await txt('#form-dlg header p')).includes('doesn’t say which account') && (await p.inputValue('#f-acct')) === 'visa');
   check('…button says how many will come in', (await txt('#form-dlg [type=submit]')) === 'Import 8 transactions');
   await p.click('#form-dlg [type=submit]');
@@ -196,7 +198,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
       await shot(`07-register-${look}-${w}`);
     }
     await p.setViewportSize({ width: 1280, height: 800 });
-    await choose(fx('bofa-checking.qfx'));
+    await choose(fx('acme-checking.qfx'));
     await shot(`07-dialog-${look}`);
     await p.keyboard.press('Enter');
     await p.evaluate(() => document.body.classList.add('dropping'));

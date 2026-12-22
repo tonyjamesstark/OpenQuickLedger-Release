@@ -1,6 +1,6 @@
 // Reconcile walkthrough (ticket 05). Start the dev server (target/debug/oql_devserver 8765), then run:
 // NODE_PATH=<dir with playwright> node ui/checks/reconcile-walkthrough.js http://127.0.0.1:8765/index.html?sample <screenshot dir>
-// Worked sample: BofA Visa statement of 12/8/2026. Previous balance 1,996.46; charges 64.20 + 82.15 + 23.48 + 58.40 + 15.49
+// Worked sample: Acme Visa statement of 12/8/2026. Previous balance 1,996.46; charges 64.20 + 82.15 + 23.48 + 58.40 + 15.49
 // + interest 14.32; payment 1,102.65; new balance 1,151.85. Netflix (15.49) starts unticked, so the difference starts at 15.49.
 const { webkit } = require('playwright');
 const settle = require('./settle');

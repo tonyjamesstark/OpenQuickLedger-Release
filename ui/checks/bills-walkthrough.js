@@ -35,7 +35,7 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'} $
   await p.check('[name="form.future"]');
   await shot('04-enter-dialog');
   await p.keyboard.press('Enter');
-  check('Return submits; message names next due', (await msg()).includes('Marked “City Water” as paid, 71.25, in BofA Checking. Next due Jan 6, 2027.'), await msg());
+  check('Return submits; message names next due', (await msg()).includes('Marked “City Water” as paid, 71.25, in Acme Checking. Next due Jan 6, 2027.'), await msg());
   check('stamp lands on the new entered row', !!(await p.$('.stamp.land')));
   await p.waitForTimeout(120);
   await shot('04-stamp-landing');

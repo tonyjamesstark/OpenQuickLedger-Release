@@ -10,14 +10,14 @@ window.SAMPLE = {
     { id: "property", name: "Property & Debt", chip: "var(--prop)" },
   ],
   accounts: [
-    { id: "chk", group: "banking", name: "BofA Checking", kind: "bank", opening: 273581, note: "account ending 4821", acctNo: "4821",
+    { id: "chk", group: "banking", name: "Acme Checking", kind: "bank", opening: 273581, note: "account ending 4821", acctNo: "4821",
       txns: [
         ["2026-12-01", "", "Social Security", "Income: Social Security", 284000, "R"],
         ["2026-12-01", "", "Pension Fund", "Income: Pension", 191522, "R"],
         ["2026-12-02", "1043", "St. Mark's Church", "Gifts: Charity", -15000, "c", { hand: true }],
         ["2026-12-03", "", "City Power & Light", "Utilities: Electric", -12847, "c"],
         ["2026-12-04", "", "Kroger", "Groceries", -9618, "c"],
-        ["2026-12-05", "", "Payment to BofA Visa", "Transfer: BofA Visa", -110265, "c", { hand: true, link: "L1" }],
+        ["2026-12-05", "", "Payment to Acme Visa", "Transfer: Acme Visa", -110265, "c", { hand: true, link: "L1" }],
         ["2026-12-07", "", "Family Medical Group", "Medical", -4500, "c"],
         ["2026-12-08", "", "Chevron", "Auto: Fuel", -5830, "c"],
         ["2026-12-09", "", "Mr. Cooper Mortgage", "", -161288, "", { hand: true, split: [
@@ -26,20 +26,20 @@ window.SAMPLE = {
           ["Escrow: Tax & Insurance", "Escrow", -42500]] }],
         ["2026-12-10", "", "AT&T", "Utilities: Phone", -8499, ""],
       ] },
-    { id: "sav", group: "banking", name: "BofA Savings", kind: "bank", type: "savings", opening: 1839389, note: "account ending 4830", acctNo: "4830",
+    { id: "sav", group: "banking", name: "Acme Savings", kind: "bank", type: "savings", opening: 1839389, note: "account ending 4830", acctNo: "4830",
       txns: [["2026-11-30", "", "Interest paid", "Income: Interest", 611, "R"]] },
     { id: "cu", group: "banking", name: "Credit Union Checking", kind: "bank", closed: true, opening: 0, note: "closed March 2024",
       txns: [
         ["2024-02-29", "", "Interest paid", "Income: Interest", 214, "R"],
-        ["2024-03-04", "", "Closing balance moved", "Transfer: BofA Checking", -214, "R"],
+        ["2024-03-04", "", "Closing balance moved", "Transfer: Acme Checking", -214, "R"],
       ] },
-    { id: "visa", group: "cards", name: "BofA Visa", kind: "card", opening: -158446, note: "statement closes on the 8th", lastRec: { date: "2026-11-08", bal: -199646 },
+    { id: "visa", group: "cards", name: "Acme Visa", kind: "card", opening: -158446, note: "statement closes on the 8th", lastRec: { date: "2026-11-08", bal: -199646 },
       txns: [
         ["2026-11-06", "", "Southwest Airlines", "Travel", -41200, "R"],
         ["2026-12-01", "", "Amazon", "Household", -6420, "c"],
         ["2026-12-02", "", "Trader Joe's", "Groceries", -8215, "c"],
         ["2026-12-04", "", "CVS Pharmacy", "Medical", -2348, "c"],
-        ["2026-12-05", "", "Payment from BofA Checking", "Transfer: BofA Checking", 110265, "c", { link: "L1" }],
+        ["2026-12-05", "", "Payment from Acme Checking", "Transfer: Acme Checking", 110265, "c", { link: "L1" }],
         ["2026-12-06", "", "Olive Garden", "Dining", -5840, "c"],
         ["2026-12-07", "", "Netflix", "Entertainment", -1549, ""],
         ["2026-12-09", "", "The Home Depot", "Home Repair", -14680, ""],
@@ -52,7 +52,7 @@ window.SAMPLE = {
     { id: "store", group: "cards", name: "Macy's Store Card", kind: "card", hidden: true, opening: 0, note: "hidden from the account list", txns: [] },
     { id: "house", group: "property", name: "House", kind: "asset", opening: 41000000, note: "value entered by hand", txns: [] },
     { id: "mort", group: "property", name: "Mortgage", kind: "debt", opening: -8740935, note: "Mr. Cooper",
-      txns: [["2026-12-09", "", "Mr. Cooper Mortgage", "Transfer: BofA Checking", 45923, ""]] },
+      txns: [["2026-12-09", "", "Mr. Cooper Mortgage", "Transfer: Acme Checking", 45923, ""]] },
   ],
   // Scheduled bills and income. amt in cents: negative = bill, positive = income.
   reminders: [

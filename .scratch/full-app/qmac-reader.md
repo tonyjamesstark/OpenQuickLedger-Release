@@ -14,7 +14,8 @@ reported, not guessed silently.
   - **mapping**: staging rows -> a neutral `Quicken` model (accounts, transactions with split lines, transfers
     paired, categories as `Parent: Child`, payees, schedules with their RRULE). Amounts are read as text and become
     exact cents; dates are seconds since 2001-01-01, stored at 12:00 UTC (seen in a real file). Tombstones
-    (`ZDELETIONCOUNT > 0`) and rows without an account are skipped and counted.
+    (`ZDELETIONCOUNT > 0`) and rows without an account are skipped and counted. A transfer whose other side was
+    deleted is reported unpaired; a transaction with no date is reported, not dated 2001-01-01.
   - **validation**: splits sum to the amount, transfer legs pair, per-account balances, the last reconcile's
     ending balance, plus the unverified values seen (status codes, account types, time of day of dates, RRULEs
     not understood), so the first run on his file says what to check.
@@ -25,7 +26,8 @@ reported, not guessed silently.
 
 - `ZRECONCILESTATUS`: 0 not cleared, 1 cleared, 2 reconciled (ponytail; reported as seen)
 - `ZACTIVE = 0` is a closed account; hidden accounts unknown (`ZFILTERS`)
-- Amounts are dollars, signed from the account's side; dates are midnight (UTC or local)
+- Amounts are dollars, signed from the account's side; a date is that day's 12:00 UTC (seen), and local midnight
+  anywhere from UTC-12 to UTC+11 reads as the same day
 - `ZTRANSFER` holds the counterpart entry's `ZQUICKENID`; else `ZTARGETACCOUNT`/`ZSENDACCOUNT`
 - The opening balance is the transaction in `ZACCOUNT.ZOPENINGBALANCEPLACEHOLDER`
 

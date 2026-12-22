@@ -10,7 +10,7 @@ use crate::bills::add_months;
 use crate::controller::{Intent, Session, View};
 use crate::format::{day_name, esc, m, mdy, parse_amount, parse_date};
 use crate::forms::{self, Form, FormKind};
-use crate::model::{is_xfer, xfer_target, Account, Txn};
+use crate::model::{Account, Clr, Txn};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Recon {
@@ -40,7 +40,9 @@ pub enum RecForm {
     Statement,
     /// Add Missing Transaction (None) or Edit one in the list.
     Txn(Option<i64>),
-    NotBalanced { diff: i64 },
+    NotBalanced {
+        diff: i64,
+    },
 }
 
 struct Words {
@@ -52,19 +54,44 @@ struct Words {
     extras: [(&'static str, &'static str, &'static str, &'static str, i64); 2],
 }
 
+/// A card or a loan: the register holds what is owed as a negative.
+fn owed(a: &Account) -> bool {
+    matches!(a.kind.as_str(), "card" | "debt")
+}
+
 fn words(a: &Account) -> Words {
-    if a.kind == "card" {
-        Words { plus: "Charges", minus: "Payments and credits", out_kind: "A charge", in_kind: "A payment or credit",
-            extras: [("int", "Interest charged", "Interest charge", "Interest Paid", -1), ("fee", "Fees charged", "Card fee", "Bank Fees", -1)] }
+    if owed(a) {
+        Words {
+            plus: "Charges",
+            minus: "Payments and credits",
+            out_kind: "A charge",
+            in_kind: "A payment or credit",
+            extras: [
+                ("int", "Interest charged", "Interest charge", "Interest Paid", -1),
+                ("fee", "Fees charged", "Card fee", "Bank Fees", -1),
+            ],
+        }
     } else {
-        Words { plus: "Deposits", minus: "Payments and checks", out_kind: "A payment", in_kind: "A deposit",
-            extras: [("int", "Interest earned", "Interest earned", "Income: Interest", 1), ("fee", "Service charges", "Service charge", "Bank Fees", -1)] }
+        Words {
+            plus: "Deposits",
+            minus: "Payments and checks",
+            out_kind: "A payment",
+            in_kind: "A deposit",
+            extras: [
+                ("int", "Interest earned", "Interest earned", "Income: Interest", 1),
+                ("fee", "Service charges", "Service charge", "Bank Fees", -1),
+            ],
+        }
     }
 }
 
-/// A card's statement shows what is owed as a positive number.
+/// A card's or loan's statement shows what is owed as a positive number.
 fn sign(a: &Account) -> i64 {
-    if a.kind == "card" { -1 } else { 1 }
+    if owed(a) {
+        -1
+    } else {
+        1
+    }
 }
 
 pub fn recon(a: &Account) -> Option<Recon> {
@@ -76,7 +103,9 @@ pub fn last_rec(a: &Account) -> Option<LastRec> {
 }
 
 fn reconciled_bal(a: &Account) -> i64 {
-    crate::format::total(std::iter::once(a.opening).chain(a.txns.iter().filter(|t| t.clr == "R").map(|t| t.amt)))
+    crate::format::total(
+        std::iter::once(a.opening).chain(a.txns.iter().filter(|t| t.clr == Clr::Reconciled).map(|t| t.amt)),
+    )
 }
 
 struct Figures<'a> {
@@ -91,14 +120,21 @@ struct Figures<'a> {
 
 fn figures<'a>(a: &'a Account, r: &Recon) -> Figures<'a> {
     let s = sign(a);
-    let open: Vec<&Txn> = a.txns.iter().filter(|t| t.clr != "R").collect();
+    let open: Vec<&Txn> = a.txns.iter().filter(|t| t.clr != Clr::Reconciled).collect();
     let sum = |want: i64| {
-        let xs: Vec<&&Txn> = open.iter().filter(|t| t.clr == "c" && (s * t.amt).signum() == want).collect();
+        let xs: Vec<&&Txn> = open.iter().filter(|t| t.clr == Clr::Cleared && (s * t.amt).signum() == want).collect();
         (xs.len(), crate::format::total(xs.iter().map(|t| t.amt.abs())))
     };
     let ticked_bal = s * a.cleared();
-    Figures { adds: sum(1), subs: sum(-1), prev: s * reconciled_bal(a), ticked_bal, stmt: s * r.bal,
-        diff: crate::format::total([s * r.bal, -ticked_bal]), open }
+    Figures {
+        adds: sum(1),
+        subs: sum(-1),
+        prev: s * reconciled_bal(a),
+        ticked_bal,
+        stmt: s * r.bal,
+        diff: crate::format::total([s * r.bal, -ticked_bal]),
+        open,
+    }
 }
 
 fn cur_rec(s: &Session) -> Option<(usize, Recon)> {
@@ -119,7 +155,7 @@ pub fn start(s: &mut Session) {
     if recon(a).is_none() {
         return open_form(s, RecForm::Statement);
     }
-    s.ui.view = View::Reconcile;
+    s.show(View::Reconcile);
     s.say_plain("Carrying on with the reconcile you started. Your cleared marks were kept.");
     s.focus(".rtick", false);
 }
@@ -150,7 +186,10 @@ fn open_form(s: &mut Session, k: RecForm) {
         RecForm::Txn(id) => {
             let t = id.and_then(|id| a.txn(id));
             vals.insert("kind".into(), if t.is_some_and(|t| t.amt > 0) { "in" } else { "out" }.into());
-            vals.insert("date".into(), mdy(&t.map(|t| t.date.clone()).or(r.map(|r| r.date)).unwrap_or_else(|| s.today.clone())));
+            vals.insert(
+                "date".into(),
+                mdy(&t.map(|t| t.date.clone()).or(r.map(|r| r.date)).unwrap_or_else(|| s.today.clone())),
+            );
             if let Some(t) = t {
                 vals.insert("payee".into(), t.payee.clone());
                 vals.insert("cat".into(), t.cat.clone());
@@ -167,12 +206,12 @@ fn open_form(s: &mut Session, k: RecForm) {
 fn toggle(s: &mut Session, id: i64) {
     let Some(ai) = s.cur_index() else { return };
     let Some(t) = s.book.accounts[ai].txn(id) else { return };
-    if t.clr == "R" {
+    if t.clr == Clr::Reconciled {
         return;
     }
     s.push_undo(&format!("the cleared mark on “{}”", t.payee));
     let t = s.book.accounts[ai].txns.iter_mut().find(|t| t.id == id).unwrap();
-    t.clr = if t.clr.is_empty() { "c".into() } else { String::new() };
+    t.clr = if t.clr == Clr::No { Clr::Cleared } else { Clr::No };
     s.ui.msg = None;
     s.focus(&format!("[data-rtick=\"{id}\"]"), false);
 }
@@ -181,27 +220,32 @@ fn finish(s: &mut Session, extra: &str) {
     let Some((ai, r)) = cur_rec(s) else { return };
     let a = &mut s.book.accounts[ai];
     let mut n = 0;
-    for t in a.txns.iter_mut().filter(|t| t.clr == "c") {
-        t.clr = "R".into();
+    for t in a.txns.iter_mut().filter(|t| t.clr == Clr::Cleared) {
+        t.clr = Clr::Reconciled;
         n += 1;
     }
     a.extra.insert("lastRec".into(), serde_json::to_value(LastRec { date: r.date.clone(), bal: r.bal }).unwrap());
     a.extra.remove("recon");
     let acct = a.id.clone();
-    s.ui.view = View::Account;
-    s.ui.sel = None;
-    let msg = format!("Reconciled to the {} statement. {n} transaction{} marked R.{extra}", day_name(&r.date, &s.today),
-        if n == 1 { "" } else { "s" });
+    s.open_account(Some(&acct));
+    let msg = format!(
+        "Reconciled to the {} statement. {n} transaction{} marked R.{extra}",
+        day_name(&r.date, &s.today),
+        if n == 1 { "" } else { "s" }
+    );
     s.say(&msg, true);
     s.ui.stamp = Some(Stamp { acct, msg, land: true });
 }
 
 fn finish_later(s: &mut Session) {
-    let Some((_, r)) = cur_rec(s) else { return };
+    let Some((ai, r)) = cur_rec(s) else { return };
     s.ui.form = None;
-    s.ui.view = View::Account;
-    s.ui.sel = None;
-    s.say_plain(&format!("Your cleared marks are kept. Click Reconcile… to carry on with the {} statement.", day_name(&r.date, &s.today)));
+    let acct = s.book.accounts[ai].id.clone();
+    s.open_account(Some(&acct));
+    s.say_plain(&format!(
+        "Your cleared marks are kept. Click Reconcile… to carry on with the {} statement.",
+        day_name(&r.date, &s.today)
+    ));
 }
 
 fn try_finish(s: &mut Session) {
@@ -220,12 +264,15 @@ fn adjust(s: &mut Session) {
     let diff = figures(a, &r).diff;
     let amt = sign(a) * diff;
     s.push_undo(&format!("reconciling to the {} statement", day_name(&r.date, &s.today)));
-    let id = s.book.next_id();
-    let a = &mut s.book.accounts[ai];
-    a.txns.push(Txn { id, date: r.date.clone(), num: String::new(), payee: "Reconcile adjustment".into(), cat: String::new(), amt,
-        clr: "c".into(), hand: false, link: None, memo: String::new(), split: None, unrev: None, dl: None, bank: None, fitid: None,
-        extra: Default::default() });
-    a.sort_txns();
+    let t = Txn {
+        id: s.book.next_id(),
+        date: r.date.clone(),
+        payee: "Reconcile adjustment".into(),
+        amt,
+        clr: Clr::Cleared,
+        ..Txn::default()
+    };
+    s.book.put_txn(ai, t);
     s.ui.form = None;
     finish(s, &format!(" An adjustment of {} was added.", m(diff.abs())));
 }
@@ -262,10 +309,6 @@ pub fn handle_form(s: &mut Session, i: &Intent) -> bool {
 pub fn submit(s: &mut Session, f: Form) {
     let FormKind::Rec(k) = &f.kind else { return };
     let Some(ai) = s.cur_index() else { return };
-    let back = |s: &mut Session, f: Form, msg: &str, field: &str| {
-        s.ui.form = Some(f);
-        forms::fail(s, msg, field);
-    };
     match k {
         RecForm::NotBalanced { .. } => s.focus(".rtick:not(:checked)", false),
         RecForm::Statement => {
@@ -274,11 +317,23 @@ pub fn submit(s: &mut Session, f: Form) {
             let sg = sign(a);
             let r = recon(a);
             let Some(date) = parse_date(f.val("date"), &s.today) else {
-                return back(s, f, "Type the statement ending date as month/day/year, for example 12/8/2026.", "date");
+                return forms::refuse(
+                    s,
+                    f,
+                    "Type the statement ending date as month/day/year, for example 12/8/2026.",
+                    "date",
+                );
             };
             let bal = match parse_amount(f.val("bal")) {
                 Some(b) if !f.val("bal").trim().is_empty() => b,
-                _ => return back(s, f, "Type the ending balance from the statement, for example 1,151.85.", "bal"),
+                _ => {
+                    return forms::refuse(
+                        s,
+                        f,
+                        "Type the ending balance from the statement, for example 1,151.85.",
+                        "bal",
+                    )
+                }
             };
             let mut extras = vec![];
             for (k, label, payee, cat, xs) in w.extras {
@@ -288,7 +343,17 @@ pub fn submit(s: &mut Session, f: Form) {
                             extras.push((k, payee, cat, xs * v));
                         }
                     }
-                    _ => return back(s, f, &format!("Type {} as an amount, for example 14.32, or leave it blank.", label.to_lowercase()), k),
+                    _ => {
+                        return forms::refuse(
+                            s,
+                            f,
+                            &format!(
+                                "Type {} as an amount, for example 14.32, or leave it blank.",
+                                label.to_lowercase()
+                            ),
+                            k,
+                        )
+                    }
                 }
             }
             s.push_undo(&match &r {
@@ -297,69 +362,70 @@ pub fn submit(s: &mut Session, f: Form) {
             });
             if let Some(r) = &r {
                 let ids: Vec<i64> = r.added.values().copied().collect();
-                s.book.accounts[ai].txns.retain(|t| !ids.contains(&t.id) || t.clr == "R");
+                s.book.accounts[ai].txns.retain(|t| !ids.contains(&t.id) || t.clr == Clr::Reconciled);
             }
             let mut added = BTreeMap::new();
             for (k, payee, cat, amt) in extras {
                 let id = s.book.next_id();
-                s.book.accounts[ai].txns.push(Txn { id, date: date.clone(), num: String::new(), payee: payee.into(), cat: cat.into(),
-                    amt, clr: "c".into(), hand: false, link: None, memo: String::new(), split: None, unrev: None, dl: None,
-                    bank: None, fitid: None, extra: Default::default() });
+                let t = Txn {
+                    id,
+                    date: date.clone(),
+                    payee: payee.into(),
+                    cat: cat.into(),
+                    amt,
+                    clr: Clr::Cleared,
+                    ..Txn::default()
+                };
+                s.book.put_txn(ai, t);
                 added.insert(k.to_string(), id);
             }
             let a = &mut s.book.accounts[ai];
-            a.sort_txns();
             a.extra.insert("recon".into(), serde_json::to_value(Recon { date, bal: sg * bal, added }).unwrap());
-            s.ui.view = View::Reconcile;
-            s.ui.msg = None;
+            s.show(View::Reconcile);
             s.focus(".rtick", false);
         }
         RecForm::Txn(id) => {
             let id = *id;
             let a = &s.book.accounts[ai];
             let base = id.and_then(|id| a.txn(id)).cloned();
+            if id.is_some() && base.is_none() {
+                return;
+            }
             let split = base.as_ref().and_then(|t| t.split.as_ref()).is_some();
             let Some(date) = parse_date(f.val("date"), &s.today) else {
-                return back(s, f, "Type the date as month/day/year, for example 12/8/2026.", "date");
+                return forms::refuse(s, f, "Type the date as month/day/year, for example 12/8/2026.", "date");
             };
             let payee = f.val("payee").trim().to_string();
             if payee.is_empty() {
-                return back(s, f, "Type who the payee is.", "payee");
+                return forms::refuse(s, f, "Type who the payee is.", "payee");
             }
             let mag = if split { base.as_ref().map(|t| t.amt.abs()) } else { parse_amount(f.val("amt")) };
             let Some(mag) = mag.filter(|&v| v > 0) else {
-                return back(s, f, "Type the amount, for example 15.49.", "amt");
+                return forms::refuse(s, f, "Type the amount, for example 15.49.", "amt");
             };
             let cat = if split { String::new() } else { f.val("cat").trim().to_string() };
-            if let Some(to) = xfer_target(&cat).filter(|_| is_xfer(&cat)) {
-                if s.book.acct_by_name(to).is_none_or(|x| x.id == a.id) {
-                    let msg = format!("There is no other account called “{to}”. Choose one from the list.");
-                    return back(s, f, &msg, "cat");
-                }
+            let lines = Txn { cat: cat.clone(), split: base.as_ref().and_then(|t| t.split.clone()), ..Txn::default() };
+            if let Some(e) = s.book.txn_problem(&lines, &a.id) {
+                return forms::refuse(s, f, &e, "cat");
             }
             s.push_undo(&format!("{} “{payee}”", if id.is_none() { "adding" } else { "the change to" }));
             let amt = if f.val("kind") == "in" { mag } else { -mag };
-            let tid = match id {
-                Some(id) => id,
-                None => {
-                    let id = s.book.next_id();
-                    s.book.accounts[ai].txns.push(Txn { id, date: String::new(), num: String::new(), payee: String::new(),
-                        cat: String::new(), amt: 0, clr: "c".into(), hand: true, link: None, memo: String::new(), split: None,
-                        unrev: None, dl: None, bank: None, fitid: None, extra: Default::default() });
-                    id
-                }
+            let mut t = match base {
+                Some(t) => t,
+                None => Txn { id: s.book.next_id(), clr: Clr::Cleared, hand: true, ..Txn::default() },
             };
-            if let Some(t) = s.book.accounts[ai].txns.iter_mut().find(|t| t.id == tid) {
-                t.date = date;
-                t.payee = payee.clone();
-                if !split {
-                    t.cat = cat;
-                }
-                t.amt = amt;
+            let tid = t.id;
+            t.date = date;
+            t.payee = payee.clone();
+            if !split {
+                t.cat = cat;
             }
-            s.book.sync_transfer(ai, tid);
-            s.book.accounts[ai].sort_txns();
-            s.say(&format!("{} “{payee}”, {}.", if id.is_none() { "Added and cleared" } else { "Saved" }, m(mag)), true);
+            t.amt = amt;
+            s.book.put_txn(ai, t);
+            s.say(
+                &format!("{} “{payee}”, {}.", if id.is_none() { "Added and cleared" } else { "Saved" }, m(mag)),
+                true,
+            );
             s.focus(&format!("[data-rtick=\"{tid}\"]"), false);
         }
     }
@@ -389,8 +455,10 @@ pub fn stamp(s: &Session, a: &Account) -> String {
         return String::new();
     }
     let d = day_name(&l.date, &s.today);
-    format!("<span class=\"stamp head-stamp{}\" role=\"img\" aria-label=\"Reconciled {d}\">Reconciled {d}</span>",
-        if st.land { " land" } else { "" })
+    format!(
+        "<span class=\"stamp head-stamp{}\" role=\"img\" aria-label=\"Reconciled {d}\">Reconciled {d}</span>",
+        if st.land { " land" } else { "" }
+    )
 }
 
 /// For the screen reader: the difference after each change.
@@ -408,13 +476,20 @@ pub fn live(s: &Session) -> String {
 fn hint(a: &Account, r: &Recon, f: &Figures) -> String {
     let s = sign(a);
     let x = m(f.diff.abs());
-    let misses: Vec<&&Txn> = f.open.iter().filter(|t| t.clr != "c" && s * t.amt == f.diff).collect();
+    let misses: Vec<&&Txn> = f.open.iter().filter(|t| t.clr != Clr::Cleared && s * t.amt == f.diff).collect();
     if let Some(t) = misses.iter().find(|t| t.date <= r.date).or(misses.first()) {
-        return format!("“{}” on {} is exactly {x}. Is it on the statement?", esc(&t.payee), day_name(&t.date, &r.date));
+        return format!(
+            "“{}” on {} is exactly {x}. Is it on the statement?",
+            esc(&t.payee),
+            day_name(&t.date, &r.date)
+        );
     }
-    if let Some(t) = f.open.iter().find(|t| t.clr == "c" && s * t.amt == -f.diff) {
-        return format!("You marked “{}” on {} as cleared, and it is exactly {x}. Is it really on the statement?",
-            esc(&t.payee), day_name(&t.date, &r.date));
+    if let Some(t) = f.open.iter().find(|t| t.clr == Clr::Cleared && s * t.amt == -f.diff) {
+        return format!(
+            "You marked “{}” on {} as cleared, and it is exactly {x}. Is it really on the statement?",
+            esc(&t.payee),
+            day_name(&t.date, &r.date)
+        );
     }
     "Check each amount against the statement. If something on the statement is not in this list, use Add Missing Transaction…".into()
 }
@@ -429,7 +504,11 @@ pub fn sheet(s: &Session, a: &Account, msg: &str) -> String {
     let groups: [(&str, Vec<&Txn>, &str); 3] = [
         (w.minus, in_period.iter().copied().filter(|t| sg * t.amt < 0).collect(), ""),
         (w.plus, in_period.iter().copied().filter(|t| sg * t.amt > 0).collect(), ""),
-        ("After the statement date", after, "These are dated after the statement. Mark one cleared only if it is on this statement."),
+        (
+            "After the statement date",
+            after,
+            "These are dated after the statement. Mark one cleared only if it is on this statement.",
+        ),
     ];
     let order: Vec<i64> = groups.iter().flat_map(|g| g.1.iter().map(|t| t.id)).collect();
     let row = |t: &Txn| {
@@ -441,37 +520,52 @@ pub fn sheet(s: &Session, a: &Account, msg: &str) -> String {
         if let Some(&next) = order.get(at + 1) {
             keys.insert("ArrowDown".into(), serde_json::to_value(Intent::RecFocus { id: next }).unwrap());
         }
-        let on_ = t.clr == "c";
+        let on_ = t.clr == Clr::Cleared;
         let cat = t.cat_text();
-        format!(r#"<tr data-rtx="{id}" class="{cls}"{tick} data-keys="{keys}">
+        format!(
+            r#"<tr data-rtx="{id}" class="{cls}"{tick} data-keys="{keys}">
       <td class="col-clr"><input type="checkbox" class="rtick" data-rtick="{id}"{checked}
         aria-label="{payee}, {day}, {amt}"></td>
       <td>{day}</td>
       <td class="who"><div class="clip">{payee}</div><div class="what clip">{cat}</div></td>
       <td class="num amt">{amt}</td>
       <td class="acts"><button class="btn sm quiet" data-redit{edit} aria-label="Edit {payee}">Edit…</button></td></tr>"#,
-            id = t.id, cls = if on_ { "on" } else { "" }, tick = on(&Intent::RecTick { id: t.id }),
-            keys = esc(&Value::Object(keys).to_string()), checked = if on_ { " checked" } else { "" },
-            payee = esc(&t.payee), day = day_name(&t.date, &s.today), amt = m(t.amt.abs()),
-            cat = esc(if cat.is_empty() { "No category" } else { &cat }), edit = on(&Intent::RecEdit { id: t.id }))
+            id = t.id,
+            cls = if on_ { "on" } else { "" },
+            tick = on(&Intent::RecTick { id: t.id }),
+            keys = esc(&Value::Object(keys).to_string()),
+            checked = if on_ { " checked" } else { "" },
+            payee = esc(&t.payee),
+            day = day_name(&t.date, &s.today),
+            amt = m(t.amt.abs()),
+            cat = esc(if cat.is_empty() { "No category" } else { &cat }),
+            edit = on(&Intent::RecEdit { id: t.id })
+        )
     };
     let body: String = groups.iter().filter(|g| !g.1.is_empty()).map(|(title, xs, note)| {
         format!("<tr class=\"sect\"><td colspan=\"5\"><h2 class=\"label\">{title} <span class=\"count\">{} of {} cleared</span></h2>{}</td></tr>{}",
-            xs.iter().filter(|t| t.clr == "c").count(), xs.len(),
+            xs.iter().filter(|t| t.clr == Clr::Cleared).count(), xs.len(),
             if note.is_empty() { String::new() } else { format!("<p class=\"sect-note\">{note}</p>") },
             xs.iter().map(|t| row(t)).collect::<String>())
     }).collect();
     let body = if body.is_empty() {
         "<tr class=\"empty\"><td colspan=\"5\">Nothing left to clear. Everything in this account is already reconciled.</td></tr>".into()
-    } else { body };
+    } else {
+        body
+    };
     let x = m(f.diff.abs());
     let why = match f.diff {
         0 => format!("{} Balanced. Click Finish Now.", icon("check")),
         d if d > 0 => format!("The statement is {x} more than your cleared transactions."),
         _ => format!("Your cleared transactions are {x} more than the statement."),
     };
-    let hint_p = if f.diff == 0 { String::new() } else { format!("<p class=\"recon-hint\">{}<span>{}</span></p>", icon("search"), hint(a, &r, &f)) };
-    format!(r#"<header class="sheet-head recon-head">
+    let hint_p = if f.diff == 0 {
+        String::new()
+    } else {
+        format!("<p class=\"recon-hint\">{}<span>{}</span></p>", icon("search"), hint(a, &r, &f))
+    };
+    format!(
+        r#"<header class="sheet-head recon-head">
       <div><h1>Reconcile {name}</h1>
         <div class="sub">Statement of {day} · <button class="linkbtn" data-rstmt{stmt_i}>Edit statement…</button></div></div>
       <div class="diff{ok}">
@@ -502,33 +596,64 @@ pub fn sheet(s: &Session, a: &Account, msg: &str) -> String {
       <button class="btn" data-radd{add_i}>{plus_i} Add Missing Transaction…</button>
       <span class="msg" id="msg" role="status" aria-live="polite">{msg}</span>
     </footer>"#,
-        name = esc(&a.name), day = day_name(&r.date, &s.today), stmt_i = on(&Intent::RecStatement),
-        ok = if f.diff == 0 { " ok" } else { "" }, diff = if f.diff == 0 { "0.00".into() } else { x },
-        prev_l = if last_rec(a).is_some() { "Last statement" } else { "Starting balance" }, prev = m(f.prev),
-        plus = w.plus, minus = w.minus, na = f.adds.0, sa = m(f.adds.1), ns = f.subs.0, ss = m(f.subs.1),
-        tb = m(f.ticked_bal), stmt = m(f.stmt), finish_i = on(&Intent::RecFinish), later_i = on(&Intent::RecLater),
-        add_i = on(&Intent::RecAdd), check = icon("check"), plus_i = icon("plus"))
+        name = esc(&a.name),
+        day = day_name(&r.date, &s.today),
+        stmt_i = on(&Intent::RecStatement),
+        ok = if f.diff == 0 { " ok" } else { "" },
+        diff = if f.diff == 0 { "0.00".into() } else { x },
+        prev_l = if last_rec(a).is_some() { "Last statement" } else { "Starting balance" },
+        prev = m(f.prev),
+        plus = w.plus,
+        minus = w.minus,
+        na = f.adds.0,
+        sa = m(f.adds.1),
+        ns = f.subs.0,
+        ss = m(f.subs.1),
+        tb = m(f.ticked_bal),
+        stmt = m(f.stmt),
+        finish_i = on(&Intent::RecFinish),
+        later_i = on(&Intent::RecLater),
+        add_i = on(&Intent::RecAdd),
+        check = icon("check"),
+        plus_i = icon("plus")
+    )
 }
 
 /// (header, body, footer) of a reconcile form.
 pub fn render(s: &Session, f: &Form, k: &RecForm) -> (String, String, String) {
     let Some(a) = s.cur() else { return Default::default() };
     let w = words(a);
-    let cancel = format!("<button type=\"button\" class=\"btn\" data-form-cancel{}>Cancel</button>", on(&Intent::FormCancel));
-    let ok = |words: &str| format!("<button type=\"submit\" class=\"btn primary\"{}>{words}</button>", on(&Intent::FormSubmit));
-    let field = |name: &str, extra: &str| format!("<input class=\"field short{}\" id=\"f-{name}\" name=\"form.{name}\" value=\"{}\" {extra} autocomplete=\"off\">",
-        if name == "date" { "" } else { " num" }, esc(f.val(name)));
+    let cancel =
+        format!("<button type=\"button\" class=\"btn\" data-form-cancel{}>Cancel</button>", on(&Intent::FormCancel));
+    let ok = |words: &str| {
+        format!("<button type=\"submit\" class=\"btn primary\"{}>{words}</button>", on(&Intent::FormSubmit))
+    };
+    let field = |name: &str, extra: &str| {
+        format!("<input class=\"field short{}\" id=\"f-{name}\" name=\"form.{name}\" value=\"{}\" {extra} autocomplete=\"off\">",
+        if name == "date" { "" } else { " num" }, esc(f.val(name)))
+    };
     let date_keys = format!("data-datekeys=\"{}\"", crate::views::DATE_KEYS);
     match k {
         RecForm::Statement => {
             let r = recon(a);
             let prev = m(sign(a) * reconciled_bal(a));
             let note = match last_rec(a) {
-                Some(l) => format!("Last statement ({}): {prev}. This statement’s previous balance should say the same.", day_name(&l.date, &s.today)),
+                Some(l) => format!(
+                    "Last statement ({}): {prev}. This statement’s previous balance should say the same.",
+                    day_name(&l.date, &s.today)
+                ),
                 None => format!("Starting balance: {prev}."),
             };
-            let extras: String = w.extras.iter().map(|(k, label, ..)| format!("<label for=\"f-{k}\">{label}</label>{}",
-                field(k, "placeholder=\"None\" inputmode=\"decimal\""))).collect();
+            let extras: String = w
+                .extras
+                .iter()
+                .map(|(k, label, ..)| {
+                    format!(
+                        "<label for=\"f-{k}\">{label}</label>{}",
+                        field(k, "placeholder=\"None\" inputmode=\"decimal\"")
+                    )
+                })
+                .collect();
             (format!("<h2 id=\"form-title\">{}: {}</h2><p>Have the statement in front of you. Type its date and balance.</p>",
                 if r.is_some() { "Edit Statement" } else { "Reconcile" }, esc(&a.name)),
              format!("<div class=\"form-grid\"><label for=\"f-date\">Statement Ending Date</label>{}\
@@ -549,14 +674,19 @@ pub fn render(s: &Session, f: &Form, k: &RecForm) -> (String, String, String) {
             let t = id.and_then(|id| a.txn(id));
             let split = t.and_then(|t| t.split.as_ref()).map(Vec::len);
             let kind = f.val("kind");
-            let radio = |v: &str, text: &str| format!("<label class=\"seg-opt\"><input type=\"radio\" name=\"form.kind\" value=\"{v}\"{}><span>{text}</span></label>",
-                if kind == v { " checked" } else { "" });
+            let radio = |v: &str, text: &str| {
+                format!("<label class=\"seg-opt\"><input type=\"radio\" name=\"form.kind\" value=\"{v}\"{}><span>{text}</span></label>",
+                if kind == v { " checked" } else { "" })
+            };
             let cat = match split {
                 Some(n) => format!("<span class=\"form-static\">Split ({n})</span>"),
                 None => format!("<input class=\"field\" id=\"f-cat\" name=\"form.cat\" value=\"{}\" list=\"cat-list\" autocomplete=\"off\">", esc(f.val("cat"))),
             };
             let amt = match split {
-                Some(n) => format!("{}<p class=\"form-note\">Split into {n} lines. Change the lines in the register.</p>", field("amt", "inputmode=\"decimal\" readonly")),
+                Some(n) => format!(
+                    "{}<p class=\"form-note\">Split into {n} lines. Change the lines in the register.</p>",
+                    field("amt", "inputmode=\"decimal\" readonly")
+                ),
                 None => field("amt", "inputmode=\"decimal\""),
             };
             (match t {
@@ -575,227 +705,4 @@ pub fn render(s: &Session, f: &Form, k: &RecForm) -> (String, String, String) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::controller::tests::{go, sample, with};
-
-    fn diff(s: &Session) -> i64 {
-        let (ai, r) = cur_rec(s).unwrap();
-        figures(&s.book.accounts[ai], &r).diff
-    }
-
-    #[test]
-    fn visa_statement_balances_after_netflix() {
-        let mut s = sample();
-        go(&mut s, Intent::OpenAccount { id: "visa".into() });
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        assert_eq!(s.ui.form.as_ref().unwrap().val("date"), "12/8/2026");
-        with(&mut s, Intent::FormSubmit, &[("form.date", "12/8/2026"), ("form.bal", "1,151.85"), ("form.int", "14.32"), ("form.fee", "")]);
-        assert_eq!(s.ui.view, View::Reconcile);
-        assert_eq!(diff(&s), 1549);
-        let netflix = s.cur().unwrap().txns.iter().find(|t| t.payee == "Netflix" && t.clr.is_empty() && t.date <= "2026-12-08".into()).unwrap().id;
-        go(&mut s, Intent::RecTick { id: netflix });
-        assert_eq!(diff(&s), 0);
-        go(&mut s, Intent::RecFinish);
-        assert_eq!(s.ui.view, View::Account);
-        assert!(s.ui.msg.as_ref().unwrap().text.starts_with("Reconciled to the Dec 8 statement. 7 transactions marked R."));
-        go(&mut s, Intent::Undo);
-        assert!(recon(s.cur().unwrap()).is_some());
-    }
-
-    #[test]
-    fn adjustment_closes_the_gap() {
-        let mut s = sample();
-        go(&mut s, Intent::OpenAccount { id: "citi".into() });
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        with(&mut s, Intent::FormSubmit, &[("form.bal", "312.40")]);
-        let d = diff(&s);
-        assert_ne!(d, 0);
-        go(&mut s, Intent::RecFinish);
-        go(&mut s, Intent::RecAdjust);
-        assert!(s.ui.msg.as_ref().unwrap().text.ends_with(&format!("An adjustment of {} was added.", m(d.abs()))));
-        assert!(s.cur().unwrap().txns.iter().any(|t| t.payee == "Reconcile adjustment" && t.clr == "R"));
-    }
-
-    fn html(r: &crate::controller::Reply) -> String {
-        r.regions.iter().map(|(_, h)| h.as_str()).collect()
-    }
-
-    fn start_citi(s: &mut Session, bal: &str) {
-        go(s, Intent::OpenAccount { id: "citi".into() });
-        go(s, Intent::Menu { id: "reconcile".into() });
-        with(s, Intent::FormSubmit, &[("form.bal", bal)]);
-        assert_eq!(s.ui.view, View::Reconcile);
-    }
-
-    #[test]
-    fn a_closed_account_or_no_register_is_not_reconciled() {
-        let mut s = sample();
-        go(&mut s, Intent::RepOpen { id: "cat".into() });
-        assert_eq!(s.ui.view, View::Reports);
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        assert!(s.ui.form.is_none());
-        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Open an account’s register first: click it on the left.");
-        go(&mut s, Intent::OpenAccount { id: "cu".into() });
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        assert!(s.ui.form.is_none());
-        assert!(s.ui.msg.as_ref().unwrap().text.starts_with("This account is closed."));
-    }
-
-    #[test]
-    fn the_statement_step_refuses_what_it_cant_read_and_keeps_what_was_typed() {
-        let mut s = sample();
-        go(&mut s, Intent::OpenAccount { id: "citi".into() });
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        let cases = [
-            (vec![("form.date", "13/45/2026"), ("form.bal", "10.00")], "Type the statement ending date", "date"),
-            (vec![("form.date", "12/8/2026"), ("form.bal", "")], "Type the ending balance", "bal"),
-            (vec![("form.bal", "10.00"), ("form.int", "-3")], "Type interest charged as an amount", "int"),
-            (vec![("form.int", ""), ("form.fee", "lots")], "Type fees charged as an amount", "fee"),
-        ];
-        for (fields, msg, field) in cases {
-            let r = with(&mut s, Intent::FormSubmit, &fields);
-            let f = s.ui.form.as_ref().expect("the form stays open");
-            assert!(f.err.starts_with(msg), "{}", f.err);
-            assert_eq!(r.invalid, Some(format!("form.{field}")));
-            assert_eq!(s.ui.view, View::Account);
-        }
-    }
-
-    #[test]
-    fn editing_the_statement_replaces_the_interest_it_added() {
-        let mut s = sample();
-        go(&mut s, Intent::OpenAccount { id: "citi".into() });
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        with(&mut s, Intent::FormSubmit, &[("form.bal", "300.00"), ("form.int", "4.10"), ("form.fee", "35")]);
-        let n = s.cur().unwrap().txns.len();
-        go(&mut s, Intent::RecStatement);
-        let f = s.ui.form.as_ref().unwrap();
-        assert_eq!((f.val("bal"), f.val("int"), f.val("fee")), ("300.00", "4.10", "35.00"));
-        with(&mut s, Intent::FormSubmit, &[("form.bal", "300.00"), ("form.int", "5.00"), ("form.fee", "")]);
-        let a = s.cur().unwrap();
-        assert_eq!(a.txns.len(), n - 1);
-        assert!(a.txns.iter().any(|t| t.payee == "Interest charge" && t.amt == -500 && t.clr == "c"));
-        assert!(!a.txns.iter().any(|t| t.payee == "Card fee"));
-        go(&mut s, Intent::Undo);
-        assert!(s.cur().unwrap().txns.iter().any(|t| t.payee == "Card fee"));
-    }
-
-    #[test]
-    fn a_missing_transaction_is_added_cleared_or_refused_in_plain_words() {
-        let mut s = sample();
-        start_citi(&mut s, "312.40");
-        go(&mut s, Intent::RecAdd);
-        let cases = [
-            (vec![("form.date", "02/30/2026")], "Type the date", "date"),
-            (vec![("form.date", "12/8/2026"), ("form.payee", " ")], "Type who the payee is.", "payee"),
-            (vec![("form.payee", "Costco"), ("form.amt", "0")], "Type the amount", "amt"),
-            (vec![("form.payee", "Costco"), ("form.amt", "5"), ("form.cat", "Transfer: Nowhere Bank")], "There is no other account called “Nowhere Bank”.", "cat"),
-            (vec![("form.payee", "Costco"), ("form.amt", "5"), ("form.cat", "Transfer: Costco Citi Visa")], "There is no other account called “Costco Citi Visa”.", "cat"),
-        ];
-        for (fields, msg, field) in cases {
-            let r = with(&mut s, Intent::FormSubmit, &fields);
-            let f = s.ui.form.as_ref().expect("the form stays open");
-            assert!(f.err.starts_with(msg), "{}", f.err);
-            assert_eq!(r.invalid, Some(format!("form.{field}")));
-        }
-        let before = diff(&s);
-        with(&mut s, Intent::FormSubmit, &[("form.kind", "out"), ("form.payee", "Costco"), ("form.amt", "12.34"), ("form.cat", "Groceries")]);
-        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Added and cleared “Costco”, 12.34.");
-        let t = s.cur().unwrap().txns.iter().find(|t| t.payee == "Costco" && t.amt == -1234).unwrap();
-        assert_eq!((t.amt, t.clr.as_str(), t.cat.as_str()), (-1234, "c", "Groceries"));
-        assert_eq!(diff(&s), before - 1234);
-    }
-
-    #[test]
-    fn edit_shows_the_transaction_and_saves_the_change() {
-        let mut s = sample();
-        start_citi(&mut s, "312.40");
-        let t = s.cur().unwrap().txns.iter().find(|t| t.clr != "R").unwrap().clone();
-        let r = go(&mut s, Intent::RecEdit { id: t.id });
-        let f = s.ui.form.as_ref().unwrap();
-        assert_eq!((f.val("payee"), f.val("cat"), f.val("amt")), (t.payee.as_str(), t.cat.as_str(), m(t.amt.abs()).as_str()));
-        assert!(html(&r).contains(&format!("Edit: {}", esc(&t.payee))));
-        with(&mut s, Intent::FormSubmit, &[("form.kind", "in"), ("form.payee", "Refund"), ("form.amt", "1.00"), ("form.cat", "")]);
-        assert_eq!(s.ui.msg.as_ref().unwrap().text, "Saved “Refund”, 1.00.");
-        let u = s.cur().unwrap().txn(t.id).unwrap();
-        assert_eq!((u.payee.as_str(), u.amt), ("Refund", 100));
-    }
-
-    #[test]
-    fn a_split_is_edited_here_only_by_date_and_payee() {
-        let mut s = sample();
-        go(&mut s, Intent::OpenAccount { id: "chk".into() });
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        with(&mut s, Intent::FormSubmit, &[("form.bal", "1000.00")]);
-        let t = s.cur().unwrap().txns.iter().find(|t| t.clr != "R" && t.split.is_some()).unwrap().clone();
-        let r = go(&mut s, Intent::RecEdit { id: t.id });
-        let h = html(&r);
-        let n = t.split.as_ref().unwrap().len();
-        assert!(h.contains(&format!("Split ({n})")) && h.contains(&format!("Split into {n} lines.")), "{h}");
-        with(&mut s, Intent::FormSubmit, &[("form.kind", "out"), ("form.payee", "Mortgage"), ("form.amt", "1.00"), ("form.cat", "Groceries")]);
-        let u = s.cur().unwrap().txn(t.id).unwrap();
-        assert_eq!((u.payee.as_str(), u.amt, u.cat.as_str(), u.split.as_ref().map(Vec::len)), ("Mortgage", t.amt, "", Some(n)));
-    }
-
-    #[test]
-    fn a_reconciled_transaction_cant_be_unticked() {
-        let mut s = sample();
-        go(&mut s, Intent::OpenAccount { id: "visa".into() });
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        with(&mut s, Intent::FormSubmit, &[("form.bal", "1,151.85")]);
-        let r = s.cur().unwrap().txns.iter().find(|t| t.clr == "R").unwrap().id;
-        let undo = s.undo_label().map(str::to_string);
-        go(&mut s, Intent::RecTick { id: r });
-        assert_eq!(s.cur().unwrap().txn(r).unwrap().clr, "R");
-        assert_eq!(s.undo_label().map(str::to_string), undo);
-    }
-
-    #[test]
-    fn not_balanced_can_wait_and_undo_of_the_start_goes_back_to_the_register() {
-        let mut s = sample();
-        start_citi(&mut s, "999.99");
-        go(&mut s, Intent::RecFinish);
-        assert!(matches!(s.ui.form.as_ref().unwrap().kind, FormKind::Rec(RecForm::NotBalanced { .. })));
-        go(&mut s, Intent::RecLater);
-        assert_eq!(s.ui.view, View::Account);
-        assert!(s.ui.msg.as_ref().unwrap().text.starts_with("Your cleared marks are kept."));
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        assert_eq!(s.ui.view, View::Reconcile);
-        assert!(s.ui.msg.as_ref().unwrap().text.starts_with("Carrying on with the reconcile you started."));
-        go(&mut s, Intent::Undo);
-        assert_eq!(s.ui.view, View::Account);
-        assert!(recon(s.cur().unwrap()).is_none());
-    }
-
-    #[test]
-    fn the_hint_names_a_transaction_that_is_exactly_the_difference_or_asks_to_check_each() {
-        let mut s = sample();
-        start_citi(&mut s, "312.40");
-        let a = s.cur().unwrap();
-        let r = recon(a).unwrap();
-        let open: Vec<Txn> = a.txns.iter().filter(|t| t.clr != "R").cloned().collect();
-        let f = figures(a, &r);
-        let h = hint(a, &r, &f);
-        let exact = open.iter().any(|t| sign(a) * t.amt == f.diff || sign(a) * t.amt == -f.diff);
-        assert_eq!(h.starts_with("Check each amount"), !exact, "{h}");
-        with(&mut s, Intent::RecStatement, &[]);
-        with(&mut s, Intent::FormSubmit, &[("form.bal", "0.01")]);
-        let a = s.cur().unwrap();
-        let r = recon(a).unwrap();
-        assert!(hint(a, &r, &figures(a, &r)).starts_with("Check each amount against the statement."));
-    }
-
-    #[test]
-    fn with_everything_reconciled_the_list_says_so() {
-        let mut s = sample();
-        let ai = s.book.accounts.iter().position(|a| a.id == "citi").unwrap();
-        for t in &mut s.book.accounts[ai].txns {
-            t.clr = "R".into();
-        }
-        go(&mut s, Intent::OpenAccount { id: "citi".into() });
-        go(&mut s, Intent::Menu { id: "reconcile".into() });
-        let r = with(&mut s, Intent::FormSubmit, &[("form.bal", "0")]);
-        assert!(html(&r).contains("Nothing left to clear."));
-    }
-}
+mod tests;

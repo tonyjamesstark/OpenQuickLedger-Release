@@ -29,7 +29,11 @@ pub fn data_file(path: &Path) -> Result<PathBuf, ReadError> {
     if path.is_dir() {
         return ["data", "catalog"].iter().map(|n| path.join(n)).find(|p| p.is_file()).ok_or(ReadError::Missing);
     }
-    if path.is_file() { Ok(path.to_path_buf()) } else { Err(ReadError::Missing) }
+    if path.is_file() {
+        Ok(path.to_path_buf())
+    } else {
+        Err(ReadError::Missing)
+    }
 }
 
 /// Reads the file at `path` (a bundle or its store). Only a private copy is opened: the store and any `-wal` beside
@@ -51,13 +55,21 @@ pub fn read(path: &Path) -> Result<(Quicken, Report), ReadError> {
 }
 
 /// Removes copies left behind by a read that never finished (the app was killed or crashed), so no plain copy of
-/// the user's Quicken file stays in the temp folder. A copy made by this process is left alone.
+/// the user's Quicken file stays in the temp folder. A copy made by this process is left alone, and so is one less
+/// than an hour old, which may be a read still running in another process (a read takes seconds).
 pub fn sweep() {
     let mine = format!("{PREFIX}{}-", std::process::id());
     let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    let old = |e: &std::fs::DirEntry| {
+        e.metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > std::time::Duration::from_secs(3600))
+    };
     for e in dir.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with(PREFIX) && !name.starts_with(&mine) {
+        if name.starts_with(PREFIX) && !name.starts_with(&mine) && old(&e) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -72,7 +84,8 @@ impl Copy {
     fn new() -> Result<Copy, ReadError> {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let stamp =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let dir = std::env::temp_dir().join(format!("{PREFIX}{}-{stamp}-{n}", std::process::id()));
         std::fs::create_dir(&dir).map_err(|e| ReadError::Unreadable(e.to_string()))?;
         Ok(Copy(dir))

@@ -81,8 +81,10 @@ fn qmac_read_prints_the_check_report_and_fails_while_a_check_fails() {
 fn qmac_read_succeeds_when_every_check_passes() {
     let b = scratch("passes").join("Home.quicken2017");
     qmac_reader::fixture::bundle(&b).unwrap();
-    rusqlite::Connection::open(b.join("data")).unwrap()
-        .execute_batch("UPDATE ZSCHEDULEENTRY SET ZPATTERN = 'FREQ=WEEKLY' WHERE Z_PK = 2").unwrap();
+    rusqlite::Connection::open(b.join("data"))
+        .unwrap()
+        .execute_batch("UPDATE ZSCHEDULEENTRY SET ZPATTERN = 'FREQ=WEEKLY' WHERE Z_PK = 2")
+        .unwrap();
     let o = read_tool(&[b.as_os_str()]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
     assert!(!text(&o.stdout).contains("FAIL"));

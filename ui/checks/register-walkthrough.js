@@ -60,7 +60,7 @@ const check = (name, ok, detail = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}
   await p.click('[data-save]');
   await p.click('[data-acct=citi]');
   const citi = await p.$$eval('.register tbody tr[data-id]', (r) => r.map((x) => x.textContent.replace(/\s+/g, ' ')));
-  check('transfer appears in Costco Citi Visa as a 100.00 payment', citi.some((t) => t.includes('Card payment') && t.includes('Transfer: BofA Checking') && t.includes('100.00')), citi.at(-1));
+  check('transfer appears in Costco Citi Visa as a 100.00 payment', citi.some((t) => t.includes('Card payment') && t.includes('Transfer: Acme Checking') && t.includes('100.00')), citi.at(-1));
   await p.click('[data-acct=chk]');
   before = await rows();
 
@@ -89,9 +89,9 @@ const check = (name, ok, detail = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}
   await p.click('[data-acct=mort]');
   const legs = await p.$$eval('.register tbody tr[data-id]', (r) => r.map((x) => x.textContent.replace(/\s+/g, ' ')));
   check('the principal line’s new amount shows in Mortgage', legs.at(-1).includes('Mr. Cooper') && legs.at(-1).includes('400.00')
-    && legs.at(-1).includes('Transfer: BofA Checking') && legs.length === 24, `${legs.length}: ${legs.at(-1)}`);
+    && legs.at(-1).includes('Transfer: Acme Checking') && legs.length === 24, `${legs.length}: ${legs.at(-1)}`);
   await p.locator('.register tbody tr[data-id]').last().dblclick();
-  check('its leg there points back to the split', !(await p.$('.editbar')) && (await msg()).startsWith('This is one line of a split in BofA Checking'), await msg());
+  check('its leg there points back to the split', !(await p.$('.editbar')) && (await msg()).startsWith('This is one line of a split in Acme Checking'), await msg());
   await p.click('[data-acct=chk]');
   await p.keyboard.press('Control+z');
 
@@ -167,9 +167,9 @@ const check = (name, ok, detail = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}
   await p.click('#details >> text=Transfer: Mortgage');
   check('…and the link opens the other account at the leg', (await p.textContent('h1')).includes('Mortgage'));
   det = await p.textContent('#details');
-  check('the leg says where its split lives, Edit is off', det.includes('One line of a split in BofA Checking.') && await p.isDisabled('#details .details-acts button'), det);
+  check('the leg says where its split lives, Edit is off', det.includes('One line of a split in Acme Checking.') && await p.isDisabled('#details .details-acts button'), det);
   await p.click('#details >> text=Go to');
-  check('…and Go to returns to the split', (await p.textContent('h1')).includes('BofA Checking'));
+  check('…and Go to returns to the split', (await p.textContent('h1')).includes('Acme Checking'));
   await p.click('[data-details-close]');
   check('the close button hides details', !(await p.$('#details')));
   await p.menu('details');

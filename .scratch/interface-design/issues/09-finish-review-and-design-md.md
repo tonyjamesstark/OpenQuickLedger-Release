@@ -49,4 +49,4 @@ Screenshots in `.impeccable/review/` are gitignored. Run `ui/checks/capture-all.
 
 - Ticket 10: check everything against the user's own Quicken screenshots once they are in `samples/`.
 - Token tidy-up DESIGN.md lists as drift: Checkbook hard-codes `--bal-line` and the #f7fbf8 row stripe, several values could be aliases, a few rules are declared twice, the CLOSED tag is 12px caps, and chart gridline labels are 13px.
-- At 1280, long payees in the card register ("Payment from BofA Checking") still end in "…". A tooltip or a wider payee column on small screens is worth weighing after the user has tried it.
+- At 1280, long payees in the card register ("Payment from Acme Checking") still end in "…". A tooltip or a wider payee column on small screens is worth weighing after the user has tried it.

@@ -92,14 +92,43 @@ and its checklist; each item points at its ticket, which holds the detail. PLAN.
      Mac hand check: with Undo greyed, Cmd-Z in a text field undoes typing there.
    - [x] All Transactions: editing in place (Check # moves into the edit bar), cleared ticks, Delete with the next row
      picked, right-click menu with Go to Register, menu-bar items, its own sort (Account column too). The picked row is
-     the register's too (`ui.id`/`ui.sel`), so the register's code does the work.
+     the register's too (`ui.id`/`ui.reg.sel`), so the register's code does the work.
    - [x] Import a Quicken 2017 file into a book already in use: File > Import Quicken 2017 File… adds to the book, one
-     Undo. Same name and kind merges (same date and amount is already there; payee breaks ties) and takes Quicken's
-     opening balance when history came in; other names come in new ("(Quicken)" on a clash). Transfers whose other
-     side was already there come in alone. Says what came in and each merged balance.
+     Undo. Accounts, transactions and bills are known by Quicken's ID (a book from before IDs: same name and kind,
+     then same date and amount, payee breaking ties); what was deleted here comes back (step 7). Takes
+     Quicken's opening balance only when older history came in; other names come in new ("(Quicken)" on a clash).
+     Transfers whose other side was already there join it. Says what came in and each merged balance.
+7. Review fixes (2026-12-17): the third review (mattpocock standards and spec, pstack interrogate and
+   thermo-nuclear, ponytail-review) and a test audit (67 mutations, 47 survived). Repros kept with each fix.
+   Decided by the developer: bringing the Quicken file in again restores what was deleted in the app (a
+   transaction, and so also an account or a bill); nothing already there is doubled or changed.
+   - [x] Store: a damaged book is never backed up over good backups; migrating book.json checks the book reads
+     and keeps book.json.bak; an empty book.db (or one with no book) is damage, not a first run, and reads a
+     book.json beside it; a Keychain error falls through to the password or recovery key
+   - [x] Quicken reader: transfers pair one to one, nearest date; a transfer whose other side was deleted is
+     unpaired and reported; a missing date is reported, not 2001-01-01; repeat rules it can't follow exactly
+     (nth weekday, last day, twice a month, an end date or count) are reported, and ended bills skipped;
+     account and bill IDs (ZGUID) read
+   - [x] Quicken import, a file with nothing new changes nothing: accounts and bills known by Quicken's ID (renames and
+     name clashes don't double them); names differing only in case stay apart; deleted transactions, accounts
+     and bills come back; moved transactions found in any account; Quicken's opening balance taken only when
+     older history came in; a lone transfer links to the side already there; transfers to accounts that didn't
+     come in say so; Quicken's built-in Transfer categories aren't kept; nothing new means no Undo step and no
+     save; notes say each thing once, in the right number
+   - [x] App: Delete from a menu or key never removes a hidden row; monthly and yearly bills keep their day
+     (31st, Feb 29); a bill whose payee has no letters claims no download; reconciling a loan takes the amount
+     owed; a bill can't be paid from a closed account; "12,50" refused, QFX "+12.00" and "-12.000" read,
+     two-digit years read as the nearest; a bank file downloaded again with new IDs isn't doubled; cancelling
+     the print sheet doesn't count the recovery key as printed
+   - [x] Tests: one for each surviving mutation; stress tests shorter by default; the Quicken fixture built
+     once; no test depends on the clock, the time zone, a fixed port or a shared temp folder
+   - [x] Structure: one list state for the register and All Transactions; one "does this menu item apply"
+     rule; `add_to_book` split by job; Quicken's ID a typed field; sort column and cleared mark as types;
+     lines within 120; the e2e hook behind a feature; the `Store` trait without pretend defaults; test
+     support out of `controller.rs`; stale docs (step 6 above, qmac-reader.md, app-shell 04)
 
 ## Verify
 
-- `ui/checks/*-walkthrough.js` (setup without `?sample`), `node src-tauri/e2e/app-e2e.js`, `cargo test`,
-  `cargo build --release`, then a PR build and the Mac hand checks listed in each ticket.
+- `ui/checks/*-walkthrough.js` (setup without `?sample`), `cargo test`, `cargo clippy`, `cargo fmt --check`,
+  `cargo build --release --features e2e` then `node src-tauri/e2e/app-e2e.js`, then a PR build and the Mac hand checks listed in each ticket.
 - `tools/coverage.sh --missing` (cargo-llvm-cov) for the lines no test runs.

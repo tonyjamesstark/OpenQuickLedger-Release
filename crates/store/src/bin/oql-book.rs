@@ -19,7 +19,9 @@ fn main() {
     let mut s = SqlStore::new(dir, keychain::platform(dir));
     let secret = args.get(2).map(String::as_str);
     let r = match (args.get(1).map(String::as_str), secret) {
-        (Some("--recovery"), Some(k)) => s.unlock(Secret::Recovery(&oql_core::security::norm_key(k))).map_err(|e| format!("{e:?}")),
+        (Some("--recovery"), Some(k)) => {
+            s.unlock(Secret::Recovery(&oql_core::security::norm_key(k))).map_err(|e| format!("{e:?}"))
+        }
         (Some("--password"), Some(p)) => s.unlock(Secret::Password(p)).map_err(|e| format!("{e:?}")),
         _ => match s.open() {
             Ok(Opened::Book(j)) => Ok(j),

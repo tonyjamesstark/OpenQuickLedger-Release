@@ -1,9 +1,10 @@
 //! Screens that cover the app (#gate): first-run setup, the password, and the recovery key. Fields are named
 //! "gate.<name>"; what is typed is kept in `Ui::gate_vals`.
 
-use crate::controller::{Intent, KeyOutcome, Lock, Refused, Secret, Session, Store, View};
+use crate::controller::{Intent, KeyOutcome, Lock, Refused, Secret, Session, Store};
 use crate::format::{day_name, esc, signed_money};
-use crate::forms::{self, FormKind};
+use crate::forms::{self, FormKind, PwChange};
+use crate::menu::MenuId;
 use crate::security::{self, SAMPLE_KEY};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -35,7 +36,9 @@ pub fn at_boot(s: &mut Session, hash: &str) {
                 s.book.security.pw_hash = Some(security::sha256("maple street"));
                 open(s, Gate::Unlock { err: String::new() });
             }
-            "#setup" => open(s, Gate::Key { why: Why::First, key: SAMPLE_KEY.into(), saved: false, note: String::new() }),
+            "#setup" => {
+                open(s, Gate::Key { why: Why::First, key: SAMPLE_KEY.into(), saved: false, note: String::new() })
+            }
             "#nokey" => open(s, Gate::Recover { why: Why::NoKey, err: String::new() }),
             _ => {}
         }
@@ -59,7 +62,9 @@ pub fn at_boot(s: &mut Session, hash: &str) {
 fn open(s: &mut Session, g: Gate) {
     s.ui.gate_vals.clear();
     let focus = match &g {
-        Gate::Setup { .. } => "#gate [data-setup-look][aria-checked=true], #gate .btn.primary:not([disabled]), #gate [data-setup-go]",
+        Gate::Setup { .. } => {
+            "#gate [data-setup-look][aria-checked=true], #gate .btn.primary:not([disabled]), #gate .rep-pick, #gate [data-setup-go]"
+        }
         Gate::Key { .. } => "#gate [data-key-print]",
         _ => "#gate input:not([type=checkbox])",
     };
@@ -74,7 +79,7 @@ fn close(s: &mut Session, msg: &str) {
     s.ui.gate = None;
     s.ui.gate_vals.clear();
     s.ui.msg = (!msg.is_empty()).then(|| crate::controller::Msg { text: msg.into(), undo: false });
-    if s.ui.sel.is_some() {
+    if s.list().sel.is_some() {
         s.focus_row();
     } else {
         s.focus("[data-new], #sheet h1", false);
@@ -83,20 +88,27 @@ fn close(s: &mut Session, msg: &str) {
 
 /// Changes the store's keys; nothing in sample mode, whose book isn't the one on disk.
 pub fn keep(s: &mut Session, f: impl FnOnce(&mut dyn Store) -> Result<(), String>) -> Result<(), String> {
-    if s.sample { Ok(()) } else { f(s.store()) }
+    if s.sample {
+        Ok(())
+    } else {
+        f(s.store())
+    }
 }
 
 fn refused(s: &mut Session, r: Refused, wrong: &str) {
     match r {
         Refused::Wrong => fail(s, wrong),
         Refused::NoRecoveryKey => fail(s, NO_KEY_MADE),
-        Refused::Failed(e) => fail(s, &format!("Couldn’t open your accounts ({e}). Quit OpenQuickLedger and open it again.")),
+        Refused::Failed(e) => {
+            fail(s, &format!("Couldn’t open your accounts ({e}). Quit OpenQuickLedger and open it again."))
+        }
     }
 }
 
 const WRONG_PW: &str = "That isn’t the password. Check that Caps Lock is off, then type it again.";
 const WRONG_KEY: &str = "That isn’t the recovery key for these accounts. Check each group against your printed copy.";
-const NO_KEY_MADE: &str = "No recovery key was made for these accounts, so only the password opens them. Use your password instead.";
+const NO_KEY_MADE: &str =
+    "No recovery key was made for these accounts, so only the password opens them. Use your password instead.";
 
 fn val<'a>(s: &'a Session, name: &str) -> &'a str {
     s.ui.gate_vals.get(name).map(String::as_str).unwrap_or("")
@@ -129,7 +141,7 @@ pub fn imported(s: &mut Session, note: &str) {
 /// Preferences' actions, outside the gate.
 pub fn handle_outside(s: &mut Session, i: &Intent) -> bool {
     match i {
-        Intent::PasswordForm { kind } => forms::open(s, FormKind::Password(kind.clone())),
+        Intent::PasswordForm { kind } => forms::open(s, FormKind::Password(*kind)),
         Intent::NewKey => {
             if s.blocked_by_edit() {
                 return true;
@@ -164,7 +176,11 @@ pub fn handle(s: &mut Session, i: &Intent) {
         (Intent::Forgot, Gate::Unlock { .. }) => open(s, Gate::Recover { why: Why::Forgot, err: String::new() }),
         (Intent::GateBack, _) => open(s, Gate::Unlock { err: String::new() }),
         (Intent::GateCancel, Gate::Key { .. }) => {
-            let msg = if s.book.security.key_hash.is_some() { "Kept your recovery key as it was." } else { "No recovery key was made." };
+            let msg = if s.book.security.key_hash.is_some() {
+                "Kept your recovery key as it was."
+            } else {
+                "No recovery key was made."
+            };
             close(s, msg)
         }
         (Intent::KeyPrint, Gate::Key { .. }) => {
@@ -181,9 +197,13 @@ pub fn handle(s: &mut Session, i: &Intent) {
         (Intent::KeyKept { outcome }, Gate::Key { .. }) => {
             let (saved, note) = match outcome {
                 KeyOutcome::Printed | KeyOutcome::Downloaded => (true, "Done. You can continue.".to_string()),
-                KeyOutcome::Saved { file, folder } => (true, format!("Saved as “{file}” in your {folder} folder. You can continue.")),
+                KeyOutcome::Saved { file, folder } => {
+                    (true, format!("Saved as “{file}” in your {folder} folder. You can continue."))
+                }
                 KeyOutcome::Cancelled => (false, "Not saved. Choose Save as a file… again, or Print… the key.".into()),
-                KeyOutcome::Failed { error } => (false, format!("Couldn’t save the file ({error}). Print the key instead, or try again.")),
+                KeyOutcome::Failed { error } => {
+                    (false, format!("Couldn’t save the file ({error}). Print the key instead, or try again."))
+                }
             };
             if let Some(Gate::Key { saved: sv, note: n, .. }) = &mut s.ui.gate {
                 *sv = *sv || saved;
@@ -211,7 +231,9 @@ pub fn handle(s: &mut Session, i: &Intent) {
             s.reply().look = Some(look.clone());
         }
         (Intent::FileChosen { .. }, Gate::Setup { .. }) => crate::import::file_chosen(s, i),
-        (Intent::Menu { id }, Gate::Setup { .. }) if id == "import" => s.reply().pick_file = true,
+        (Intent::Menu { id }, Gate::Setup { .. }) if MenuId::parse(id) == Some(MenuId::Import) => {
+            s.reply().pick_file = true
+        }
         _ => {}
     }
 }
@@ -299,13 +321,17 @@ fn submit(s: &mut Session, g: Gate) {
             s.book.security.key_saved = Some(s.today.clone());
             if why == Why::First {
                 s.book.setup = None;
-                s.ui.view = View::Account;
-                s.ui.id = None;
-                s.ui.sel = None;
+                s.open_account(None);
                 return close(s, "Setup is finished. Your accounts are ready.");
             }
-            close(s, if had { "Your new recovery key is in use. Throw away the old one." }
-                else { "Your recovery key is made. A password can be turned on now, if you want one." })
+            close(
+                s,
+                if had {
+                    "Your new recovery key is in use. Throw away the old one."
+                } else {
+                    "Your recovery key is made. A password can be turned on now, if you want one."
+                },
+            )
         }
         _ => {}
     }
@@ -321,21 +347,34 @@ fn typed() -> String {
     format!(" data-input-intent=\"{}\"", esc(&serde_json::to_string(&Intent::GateTyped).unwrap()))
 }
 
+// Each gate screen's text is built from its own parts first, which reads better than one format! for all of them.
+#[allow(clippy::format_in_format_args)]
 pub fn render(s: &Session) -> String {
     let Some(g) = &s.ui.gate else { return String::new() };
     let wide = matches!(g, Gate::Setup { .. });
     let keys = esc(&serde_json::json!({ "Enter": Intent::GateSubmit }).to_string());
     let body = match g {
-        Gate::Setup { step, path, note } => return format!(
-            "<form class=\"gate-card wide setup\" novalidate aria-labelledby=\"gate-title\">{}</form>", setup(s, step, path, note)),
-        Gate::Unlock { err } => format!(r#"<h1 id="gate-title">OpenQuickLedger</h1>
+        Gate::Setup { step, path, note } => {
+            return format!(
+                "<form class=\"gate-card wide setup\" novalidate aria-labelledby=\"gate-title\">{}</form>",
+                setup(s, step, path, note)
+            )
+        }
+        Gate::Unlock { err } => format!(
+            r#"<h1 id="gate-title">OpenQuickLedger</h1>
       <label class="gate-lbl" for="g-pw">Type your password</label>
       <input class="field big" type="password" id="g-pw" name="gate.pw" value="{pw}" autocomplete="current-password" spellcheck="false"{typed}>
       <p class="gate-err" role="alert">{err}</p><p class="gate-caps" data-capslock hidden>Caps Lock is on.</p>
       <button type="submit" class="btn primary big"{submit}>Open</button>
       <button type="button" class="linkbtn gate-link" data-forgot{forgot}>Forgot password?</button>"#,
-            pw = esc(val(s, "pw")), typed = typed(), err = esc(err), submit = on(&Intent::GateSubmit), forgot = on(&Intent::Forgot)),
-        Gate::Recover { why, err } => format!(r#"<h1 id="gate-title">Type your recovery key</h1>
+            pw = esc(val(s, "pw")),
+            typed = typed(),
+            err = esc(err),
+            submit = on(&Intent::GateSubmit),
+            forgot = on(&Intent::Forgot)
+        ),
+        Gate::Recover { why, err } => format!(
+            r#"<h1 id="gate-title">Type your recovery key</h1>
       <p>{words}</p>
       <label class="sr" for="g-key">Recovery key</label>
       <input class="field big rkey-in" id="g-key" name="gate.key" value="{key}" autocomplete="off" autocapitalize="characters" spellcheck="false"
@@ -344,30 +383,48 @@ pub fn render(s: &Session) -> String {
       <p class="gate-err" role="alert">{err}</p>
       <button type="submit" class="btn primary big"{submit}>Continue</button>
       {back}"#,
-            words = if *why == Why::NoKey { "OpenQuickLedger can’t find the key to your accounts on this Mac. That happens after moving to a new Mac or restoring it from a backup. Your recovery key opens them." }
-                else { "It’s the key you printed or saved when you set up OpenQuickLedger: six groups of four letters and numbers." },
-            key = esc(val(s, "key")), typed = typed(), err = esc(err), submit = on(&Intent::GateSubmit),
-            back = if *why == Why::Forgot { format!("<button type=\"button\" class=\"linkbtn gate-link\" data-gate-back{}>Back to the password</button>", on(&Intent::GateBack)) } else { String::new() }),
+            words = if *why == Why::NoKey {
+                "OpenQuickLedger can’t find the key to your accounts on this Mac. That happens after moving to a new Mac or restoring it from a backup. Your recovery key opens them."
+            } else {
+                "It’s the key you printed or saved when you set up OpenQuickLedger: six groups of four letters and numbers."
+            },
+            key = esc(val(s, "key")),
+            typed = typed(),
+            err = esc(err),
+            submit = on(&Intent::GateSubmit),
+            back = if *why == Why::Forgot {
+                format!("<button type=\"button\" class=\"linkbtn gate-link\" data-gate-back{}>Back to the password</button>", on(&Intent::GateBack))
+            } else {
+                String::new()
+            }
+        ),
         Gate::NewPass { err, .. } => {
             let ty = if val(s, "show") == "true" { "text" } else { "password" };
-            let pw = |name: &str, label: &str| format!("<label class=\"gate-lbl\" for=\"g-{name}\">{label}</label>\
+            let pw = |name: &str, label: &str| {
+                format!("<label class=\"gate-lbl\" for=\"g-{name}\">{label}</label>\
                 <input class=\"field big\" type=\"{ty}\" id=\"g-{name}\" name=\"gate.{name}\" value=\"{}\" autocomplete=\"new-password\" spellcheck=\"false\"{}>",
-                esc(val(s, name)), typed());
-            format!(r#"<h1 id="gate-title">Choose a new password</h1>
+                esc(val(s, name)), typed())
+            };
+            format!(
+                r#"<h1 id="gate-title">Choose a new password</h1>
       <p>Your recovery key worked. Choose a password to use from now on.</p>
       {pw1}{pw2}
       <label class="check"><input type="checkbox" name="gate.show" data-showpw{checked}{refresh}> Show password</label>
       <p class="gate-err" role="alert">{err}</p>
       <button type="submit" class="btn primary big"{submit}>Save and open</button>"#,
-                pw1 = pw("pw1", "New password"), pw2 = pw("pw2", "Type it again"),
+                pw1 = pw("pw1", "New password"),
+                pw2 = pw("pw2", "Type it again"),
                 checked = if ty == "text" { " checked" } else { "" },
                 refresh = format!(" data-change-intent=\"{}\"", esc(&serde_json::to_string(&Intent::Refresh).unwrap())),
-                err = esc(err), submit = on(&Intent::GateSubmit))
+                err = esc(err),
+                submit = on(&Intent::GateSubmit)
+            )
         }
         Gate::Key { why, key, saved, note } => {
             let fresh = *why == Why::First || s.book.security.key_hash.is_none();
             let spelled: Vec<String> = key.replace('-', "").chars().map(String::from).collect();
-            format!(r#"<h1 id="gate-title">{title}</h1>
+            format!(
+                r#"<h1 id="gate-title">{title}</h1>
       <p>If you forget your password or move to a new Mac, this key is the only way to open your accounts.
         Nobody else has a copy: not the developer, not Apple.</p>
       <p class="rkey" aria-label="Recovery key: {spelled}">{groups}</p>
@@ -380,34 +437,62 @@ pub fn render(s: &Session) -> String {
       <div class="gate-row"><button type="submit" class="btn primary big"{submit}{off} aria-describedby="g-cont-note">Continue</button>
         {cancel}</div>"#,
                 title = if fresh { "Save your recovery key" } else { "Your new recovery key" },
-                spelled = spelled.join(" "), groups = key.split('-').map(|x| format!("<span>{x}</span>")).collect::<String>(),
-                made = day_name(&s.today, &s.today), year = &s.today[..4],
+                spelled = spelled.join(" "),
+                groups = key.split('-').map(|x| format!("<span>{x}</span>")).collect::<String>(),
+                made = day_name(&s.today, &s.today),
+                year = &s.today[..4],
                 old = if fresh { "" } else { "Your old key stops working when you click Continue." },
-                print = on(&Intent::KeyPrint), save = on(&Intent::KeySave),
-                note = if !note.is_empty() { esc(note) } else if *saved { "Done. You can continue.".into() } else { "Print it or save it first, then Continue.".into() },
-                submit = on(&Intent::GateSubmit), off = if *saved { "" } else { " disabled" },
-                cancel = if *why == Why::New { format!("<button type=\"button\" class=\"btn big\" data-gate-cancel{}>Cancel</button>", on(&Intent::GateCancel)) } else { String::new() })
+                print = on(&Intent::KeyPrint),
+                save = on(&Intent::KeySave),
+                note = if !note.is_empty() {
+                    esc(note)
+                } else if *saved {
+                    "Done. You can continue.".into()
+                } else {
+                    "Print it or save it first, then Continue.".into()
+                },
+                submit = on(&Intent::GateSubmit),
+                off = if *saved { "" } else { " disabled" },
+                cancel = if *why == Why::New {
+                    format!(
+                        "<button type=\"button\" class=\"btn big\" data-gate-cancel{}>Cancel</button>",
+                        on(&Intent::GateCancel)
+                    )
+                } else {
+                    String::new()
+                }
+            )
         }
     };
-    format!("<form class=\"gate-card{}\" novalidate aria-labelledby=\"gate-title\" data-keys=\"{keys}\">{body}</form>",
-        if wide { " wide" } else { "" })
+    format!(
+        "<form class=\"gate-card{}\" novalidate aria-labelledby=\"gate-title\" data-keys=\"{keys}\">{body}</form>",
+        if wide { " wide" } else { "" }
+    )
 }
 
 fn account_list(s: &Session) -> String {
     if s.book.accounts.is_empty() {
         return "<p class=\"setup-none\">No accounts yet.</p>".into();
     }
-    let items: String = s.book.accounts.iter().map(|a| {
-        let n = a.txns.len();
-        format!("<li><b>{}</b><span>{}{}balance\n      {}</span></li>", esc(&a.name),
-            if n > 0 { format!("{n} transaction{} · ", if n == 1 { "" } else { "s" }) } else { String::new() },
-            if a.closed { "closed · " } else { "" },
-            signed_money(a.balance()))
-    }).collect();
+    let items: String = s
+        .book
+        .accounts
+        .iter()
+        .map(|a| {
+            let n = a.txns.len();
+            format!(
+                "<li><b>{}</b><span>{}{}balance\n      {}</span></li>",
+                esc(&a.name),
+                if n > 0 { format!("{n} transaction{} · ", if n == 1 { "" } else { "s" }) } else { String::new() },
+                if a.closed { "closed · " } else { "" },
+                signed_money(a.balance())
+            )
+        })
+        .collect();
     format!("<ul class=\"setup-accts\">{items}</ul>")
 }
 
-const LOOKS: [(&str, &str, &str); 2] = [
+pub(crate) const LOOKS: [(&str, &str, &str); 2] = [
     ("drawer", "File Drawer", "Calm grey and blue, like folders in a cabinet."),
     ("checkbook", "Checkbook", "Green rows, like the register in a paper checkbook."),
 ];
@@ -422,10 +507,16 @@ fn setup(s: &Session, step: &str, path: &str, note: &str) -> String {
     };
     let go = |to: &str| on(&Intent::GateGo { step: to.into() });
     let back = format!("<button type=\"button\" class=\"btn big\" data-setup-go=\"{prev}\"{}>Back</button>", go(prev));
-    let next = |to: &str, text: &str, enabled: bool| format!(
-        "<button type=\"button\" class=\"btn primary big\" data-setup-go=\"{to}\"{}{}>{text}</button>", go(to),
-        if enabled { "" } else { " disabled" });
-    let note_p = |dflt: &str| format!("<p class=\"gate-note\" role=\"status\">{}</p>", if note.is_empty() { esc(dflt) } else { esc(note) });
+    let next = |to: &str, text: &str, enabled: bool| {
+        format!(
+            "<button type=\"button\" class=\"btn primary big\" data-setup-go=\"{to}\"{}{}>{text}</button>",
+            go(to),
+            if enabled { "" } else { " disabled" }
+        )
+    };
+    let note_p = |dflt: &str| {
+        format!("<p class=\"gate-note\" role=\"status\">{}</p>", if note.is_empty() { esc(dflt) } else { esc(note) })
+    };
     let any = !s.book.accounts.is_empty();
     match step {
         "start" => format!(r#"<h1 id="gate-title">How do you want to start?</h1>
@@ -449,7 +540,7 @@ fn setup(s: &Session, step: &str, path: &str, note: &str) -> String {
                 if s.book.accounts.len() == 1 { "account".to_string() } else { format!("{} accounts", s.book.accounts.len()) }) }
                 else { "Your accounts, transactions, categories and bills come in. Your Quicken file isn’t changed.".into() }, hand = go("hand"), note = note_p("")),
         "bank" => format!(r#"<h1 id="gate-title">Bring in your bank files</h1>
-      <p>At Bank of America: open the account, choose <b>Download</b>, pick the dates, and save it as a <b>Quicken</b>
+      <p>On your bank’s website: open the account, choose <b>Download</b> (some banks say <b>Export</b>), pick the dates, and save it as a <b>Quicken</b>
         file (.qfx) or a <b>spreadsheet</b> (.csv). Do this for each account, then bring the files in here one at a
         time.</p>
       {list}
@@ -458,7 +549,7 @@ fn setup(s: &Session, step: &str, path: &str, note: &str) -> String {
         Choose file…</button></div>
       <div class="gate-row">{back}{next}</div>"#,
             list = account_list(s), note = note_p("Drag a file onto this window, or choose it."),
-            primary = if any { "" } else { " primary" }, file = on(&Intent::Menu { id: "import".into() }),
+            primary = if any { "" } else { " primary" }, file = on(&Intent::Menu { id: MenuId::Import.id() }),
             next = next("look", "Continue", any)),
         "hand" => format!(r##"<h1 id="gate-title">Your accounts</h1>
       <p>Add each account you keep track of: checking, savings, credit cards, and loans if you like.</p>
@@ -522,12 +613,18 @@ pub fn settings(s: &Session) -> String {
     let sec = &s.book.security;
     let pw_buttons = if sec.pw_hash.is_some() {
         format!("<button class=\"btn\" data-pw-change{}>Change password…</button>\n      <button class=\"btn\" data-pw-off{}>Turn off password…</button>",
-            on(&Intent::PasswordForm { kind: "change".into() }), on(&Intent::PasswordForm { kind: "off".into() }))
+            on(&Intent::PasswordForm { kind: PwChange::Change }), on(&Intent::PasswordForm { kind: PwChange::Off }))
     } else if sec.key_hash.is_some() {
-        format!("<button class=\"btn primary\" data-pw-on{}>Turn on password…</button>", on(&Intent::PasswordForm { kind: "on".into() }))
-    } else { String::new() };
+        format!(
+            "<button class=\"btn primary\" data-pw-on{}>Turn on password…</button>",
+            on(&Intent::PasswordForm { kind: PwChange::On })
+        )
+    } else {
+        String::new()
+    };
     let saved = sec.key_saved.as_deref();
-    format!(r#"
+    format!(
+        r#"
     <header class="sheet-head"><div><h1>Preferences</h1><div class="sub">Password and recovery key</div></div></header>
     <div class="table-wrap settings">
       <section aria-labelledby="s-pw"><h2 id="s-pw">Password</h2>
@@ -542,12 +639,27 @@ pub fn settings(s: &Session) -> String {
     </div>
     <footer class="toolbar" aria-label="Preferences">
       <span class="msg" id="msg" role="status" aria-live="polite"></span></footer>"#,
-        pw_state = if sec.pw_hash.is_some() { "<b>On.</b> OpenQuickLedger asks for it each time it opens." }
-            else { "<b>Off.</b> Anyone who can use this Mac can open OpenQuickLedger." },
-        first = if sec.key_hash.is_some() || sec.pw_hash.is_some() { "" } else { "<p class=\"form-note\">Make a recovery key first, below. It opens your accounts if the\n          password is ever forgotten.</p>" },
-        key_state = match saved { Some(d) => format!("You saved it on {}, {}.", day_name(d, d), &d[..4]), None => "<b>Not made yet.</b>".into() },
-        primary = if saved.is_some() { "" } else { " primary" }, new_key = on(&Intent::NewKey),
+        pw_state = if sec.pw_hash.is_some() {
+            "<b>On.</b> OpenQuickLedger asks for it each time it opens."
+        } else {
+            "<b>Off.</b> Anyone who can use this Mac can open OpenQuickLedger."
+        },
+        first = if sec.key_hash.is_some() || sec.pw_hash.is_some() {
+            ""
+        } else {
+            "<p class=\"form-note\">Make a recovery key first, below. It opens your accounts if the\n          password is ever forgotten.</p>"
+        },
+        key_state = match saved {
+            Some(d) => format!("You saved it on {}, {}.", day_name(d, d), &d[..4]),
+            None => "<b>Not made yet.</b>".into(),
+        },
+        primary = if saved.is_some() { "" } else { " primary" },
+        new_key = on(&Intent::NewKey),
         key_btn = if saved.is_some() { "Make a new recovery key…" } else { "Make a recovery key…" },
-        key_note = if saved.is_some() { "Do this if the printed key is lost or someone else may have seen it." }
-            else { "Print it or save it, and keep it with your important papers." })
+        key_note = if saved.is_some() {
+            "Do this if the printed key is lost or someone else may have seen it."
+        } else {
+            "Print it or save it, and keep it with your important papers."
+        }
+    )
 }

@@ -61,7 +61,7 @@ const num = (s) => Math.round(parseFloat(s.replace(/[^0-9.\-−]/g, '').replace(
   check('Last year covers 2025', (await txt('.rep-head .sub')).startsWith('Jan 1 – Dec 31, 2025'));
   check('last year total matches', num(await txt('.headbal b')) === await spentIn('2025-01-01', '2025-12-31'));
   await p.selectOption('[data-rep=accts]', 'visa');
-  check('one account: BofA Visa only', (await txt('.rep-head .sub')).endsWith('BofA Visa') && num(await txt('.headbal b')) === await spentIn('2025-01-01', '2025-12-31', ['visa']));
+  check('one account: Acme Visa only', (await txt('.rep-head .sub')).endsWith('Acme Visa') && num(await txt('.headbal b')) === await spentIn('2025-01-01', '2025-12-31', ['visa']));
   await p.selectOption('[data-rep=accts]', 'g:banking');
   check('a group of accounts', num(await txt('.headbal b')) === await spentIn('2025-01-01', '2025-12-31', ['chk', 'sav', 'cu']));
   await p.selectOption('[data-rep=accts]', 'all');

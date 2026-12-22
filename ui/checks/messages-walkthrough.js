@@ -13,17 +13,17 @@ const core = path.join(__dirname, '..', '..', 'crates', 'core', 'src');
 const src = fs.readdirSync(core).filter((f) => f.endsWith('.rs')).map((f) => [f, fs.readFileSync(path.join(core, f), 'utf8')]);
 const all = src.map(([, s]) => s).join('\n');
 const page = fs.readFileSync(path.join(__dirname, '..', 'driver.js'), 'utf8');
-check('no "are you sure" prompts (confirm/alert)', !/\b(confirm|alert)\(/.test(page));
+check('no native prompts (confirm/alert/prompt)', !/\b(confirm|alert|prompt)\(/.test(page));
 check('every undo point is labelled', !/push_undo\(\s*(""|&String::new\(\))/.test(all));
 const errors = [];
 const shapes = [
-  /\b(?:fail|back)\(\s*s,\s*(?:f,\s*)?&?(?:format!\()?"([^"]+)"/g,     // a field's error
+  /\b(?:fail|refuse)\(\s*s,\s*(?:f,\s*)?&?(?:format!\()?"([^"]+)"/g,     // a field's error
   /\berror\(\s*s,\s*"[^"]*",\s*(?:if [^{]*\{\s*)?(?:format!\()?"([^"]+)"/g, // the import error window: its advice
   /\.err = "([^"]+)"/g,                                                    // a report setting
-  /\.then\(\|\| format!\("([^"]+)"/g,                                    // transfer to no such account
 ];
 for (const [f, s] of src) {
   for (const re of shapes) for (const m of s.matchAll(re)) errors.push([f, m[1]]);
+  if (f === 'model.rs') for (const m of s.matchAll(/Some\(format!\("([^"]+)"/g)) errors.push([f, m[1]]); // a transfer category
   if (['security.rs', 'forms.rs'].includes(f)) for (const m of s.matchAll(/return "([^"<]+)"\.into\(\)/g)) errors.push([f, m[1]]);
 }
 const action = /\b(Type|Choose|Click|Check|Open|Reopen|Drop|Download|Use|Save)\b/i;

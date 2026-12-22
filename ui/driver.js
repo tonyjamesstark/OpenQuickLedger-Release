@@ -109,7 +109,8 @@ function apply(r, sent = {}) {
   }
   if (r.reveal) $(r.reveal)?.scrollIntoView({ block: "nearest" });
   if (r.look) setLook(r.look);
-  if (r.print) hold(printPage().then(() => r.after && send(r.after)));
+  // Only a print that ran counts: cancelling the print sheet sends nothing, so the screen stays as it was.
+  if (r.print) hold(printPage().then((printed) => printed !== false && r.after && send(r.after)));
   if (r.save_key) hold(saveKeyFile(r.save_key).then((outcome) => send({ KeyKept: { outcome } })));
   if (r.pick_file) $("#import-file").click();
   if (r.pick_quicken) hold(pickQuicken().then((path) => send({ QuickenChosen: { path } })));
@@ -141,7 +142,8 @@ async function pickQuicken() {
   if (TAURI) {
     try { return await TAURI.invoke("pick_quicken"); } catch { return null; }
   }
-  return window.prompt("Path to the Quicken 2017 file") || null;
+  // A browser page has no Open dialog: the walkthroughs set the file's path here first.
+  return window.oqlQuickenFile ?? null;
 }
 
 function sendFiles(files) {

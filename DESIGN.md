@@ -279,7 +279,7 @@ Horizontal gutters: sheet 28px, dialogs 26px, sidebar 22px (accounts indented to
 
 Row rhythm: register rows 48px; editing rows 56px; reconcile rows 58px; bill rows 64px (payee over a 16px detail line); report rows 42px with 36px child rows; empty-state row 96px. Sidebar items at least 42px.
 
-Wide screens (1600px and up) widen the date, check, category, amount and balance columns; nothing else reflows. Tested at 1280 and 1920 widths. There is no mobile or narrow layout.
+Wide screens (1600px and up) widen the date, check, category, amount and balance columns; nothing else reflows. Tested at 1280, 1440 and 1920 widths (`tools/walkthroughs.sh layout`). There is no mobile or narrow layout.
 
 ## Elevation & Depth
 
@@ -358,7 +358,7 @@ Header shows the Difference at 46px; at zero it turns cleared green with a check
 
 ### Reports
 - **Report list:** white cards, 10px radius, 16x20px padding, 19px name, 16px description, a live figure at right; hover tints and darkens the border.
-- **Report tables:** 42px rows, totals row bold on head grey with a 2px strong rule above. Category reports indent 36px-tall, 16px child rows by 34px and show share as a horizontal bar (14px, cards blue at 75%; Checkbook green at 60%).
+- **Report tables:** 42px rows, totals row bold on head grey with a 2px strong rule above. Category reports indent 36px-tall, 16px child rows to 52px and show share as a horizontal bar (14px, cards blue at 75%; Checkbook green at 60%).
 - **Charts:** 240px plot, dashed rule gridlines with value labels at left, income bars in banking green and spending bars in tertiary ink (max 26px wide, 3px top corners), net worth as a 2.5px line with 9px ringed dots. Legend and scale note beneath.
 - **Print:** sidebar, band, filters and toolbar drop out; the sheet prints at 11pt with a header line and black rules.
 

@@ -2,6 +2,8 @@
 //! the same shape the first JavaScript app wrote). Fields a type doesn't name yet are kept in `extra`, so a
 //! file always round-trips whole. The encrypted store (`crates/store`) keeps it as one document.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -23,6 +25,10 @@ pub struct Book {
     pub accounts: Vec<Account>,
     pub reminders: Vec<Reminder>,
     pub entered: Vec<Entered>,
+    /// Quicken IDs of bills finished here (paid or skipped for the last time), so the Quicken file doesn't bring them
+    /// back as due. A bill deleted by hand isn't listed: that one comes back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended_bills: Vec<String>,
     #[serde(default)]
     pub security: Security,
     /// The first-run step to reopen at, or None once setup is finished.
@@ -66,6 +72,9 @@ pub struct Account {
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     pub txns: Vec<Txn>,
+    /// Quicken's lasting ID for it, when it came from a Quicken file.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "quickenId")]
+    pub qid: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -87,7 +96,7 @@ pub struct Line {
     pub extra: Map<String, Value>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Txn {
     pub id: i64,
     pub date: String,
@@ -97,9 +106,8 @@ pub struct Txn {
     #[serde(default)]
     pub cat: String,
     pub amt: i64,
-    /// "" not cleared, "c" cleared, "R" reconciled.
     #[serde(default)]
-    pub clr: String,
+    pub clr: Clr,
     /// Typed by hand (shown in the handwriting style in the Checkbook look).
     #[serde(default)]
     pub hand: bool,
@@ -122,6 +130,9 @@ pub struct Txn {
     /// The bank's id for it, so the same download is never brought in twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fitid: Option<String>,
+    /// Quicken's lasting ID for it, when it came from a Quicken file.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "quickenId")]
+    pub qid: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -138,6 +149,12 @@ pub struct Reminder {
     pub next: String,
     #[serde(default)]
     pub split: Option<Vec<Line>>,
+    /// Quicken's lasting ID for it, when it came from a Quicken file.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "quickenId")]
+    pub qid: Option<String>,
+    /// The day of the month it falls on, kept when a short month moves it earlier (Jan 31, Feb 28, Mar 31).
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "anchorDay")]
+    pub anchor: Option<u32>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -165,15 +182,44 @@ pub struct Security {
     pub extra: Map<String, Value>,
 }
 
-pub const DEFAULT_CATEGORIES: [&str; 27] = ["Auto: Fuel", "Auto: Insurance", "Auto: Service", "Bank Fees", "Cash",
-    "Clothing", "Dining", "Entertainment", "Gifts: Charity", "Gifts: Family", "Groceries", "Home Repair", "Household",
-    "Income: Interest", "Income: Other", "Income: Pension", "Income: Social Security", "Insurance", "Interest Paid",
-    "Medical", "Mortgage Interest", "Taxes", "Travel", "Utilities: Electric", "Utilities: Gas", "Utilities: Phone",
-    "Utilities: Water"];
+pub const DEFAULT_CATEGORIES: [&str; 27] = [
+    "Auto: Fuel",
+    "Auto: Insurance",
+    "Auto: Service",
+    "Bank Fees",
+    "Cash",
+    "Clothing",
+    "Dining",
+    "Entertainment",
+    "Gifts: Charity",
+    "Gifts: Family",
+    "Groceries",
+    "Home Repair",
+    "Household",
+    "Income: Interest",
+    "Income: Other",
+    "Income: Pension",
+    "Income: Social Security",
+    "Insurance",
+    "Interest Paid",
+    "Medical",
+    "Mortgage Interest",
+    "Taxes",
+    "Travel",
+    "Utilities: Electric",
+    "Utilities: Gas",
+    "Utilities: Phone",
+    "Utilities: Water",
+];
 
 impl Default for Book {
     fn default() -> Self {
-        let group = |id: &str, name: &str, chip: &str| Group { id: id.into(), name: name.into(), chip: chip.into(), extra: Map::new() };
+        let group = |id: &str, name: &str, chip: &str| Group {
+            id: id.into(),
+            name: name.into(),
+            chip: chip.into(),
+            extra: Map::new(),
+        };
         Book {
             v: 1,
             seq: 0,
@@ -188,6 +234,7 @@ impl Default for Book {
             accounts: vec![],
             reminders: vec![],
             entered: vec![],
+            ended_bills: vec![],
             security: Security::default(),
             setup: Some("welcome".into()),
             extra: Map::new(),
@@ -205,15 +252,21 @@ impl Book {
     /// Reads a saved book, or says it is damaged: anything that isn't the version-1 shape, a date that isn't a real
     /// YYYY-MM-DD date, or an amount of i64::MIN (which can't be negated).
     pub fn from_json(text: &str) -> Result<Book, LoadError> {
-        let b: Book = serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
-        if b.sound() { Ok(b) } else { Err(LoadError::Damaged) }
+        let mut b: Book = serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
+        b.extra.remove("quickenSeen");
+        if b.sound() {
+            Ok(b)
+        } else {
+            Err(LoadError::Damaged)
+        }
     }
 
     fn sound(&self) -> bool {
         let amt = |c: i64| c != i64::MIN;
         let lines = |l: &Option<Vec<Line>>| l.iter().flatten().all(|l| amt(l.amt));
-        self.accounts.iter().all(|a| amt(a.opening)
-                && a.txns.iter().all(|t| is_iso(&t.date) && amt(t.amt) && lines(&t.split)))
+        self.accounts
+            .iter()
+            .all(|a| amt(a.opening) && a.txns.iter().all(|t| is_iso(&t.date) && amt(t.amt) && lines(&t.split)))
             && self.reminders.iter().all(|r| is_iso(&r.next) && amt(r.amt) && lines(&r.split))
             && self.entered.iter().all(|e| is_iso(&e.date) && amt(e.amt))
             && self.security.key_saved.as_deref().is_none_or(is_iso)
@@ -257,13 +310,74 @@ impl Book {
         None
     }
 
+    /// Puts `t` into account `ai`, in place of the transaction with its id when there is one. Its transfer legs follow
+    /// it, the legs of split lines it no longer has go, and the account stays in date order.
+    pub fn put_txn(&mut self, ai: usize, t: Txn) {
+        debug_assert_eq!(self.txn_problem(&t, &self.accounts[ai].id), None, "callers check txn_problem first");
+        let id = t.id;
+        let txns = &mut self.accounts[ai].txns;
+        let was = match txns.iter_mut().find(|x| x.id == id) {
+            Some(x) => {
+                let was = x.split.iter().flatten().filter_map(|l| l.link.clone()).collect();
+                *x = t;
+                was
+            }
+            None => {
+                txns.push(t);
+                vec![]
+            }
+        };
+        self.sync_transfer(ai, id);
+        self.drop_legs(&was);
+        self.accounts[ai].sort_txns();
+        debug_assert_eq!(self.bad_links(), Vec::<String>::new());
+    }
+
+    /// Each transfer link that doesn't join exactly two transactions, or one split line and its one leg.
+    pub fn bad_links(&self) -> Vec<String> {
+        let mut n: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        for t in self.accounts.iter().flat_map(|a| &a.txns) {
+            if let Some(l) = &t.link {
+                n.entry(l).or_default().0 += 1;
+            }
+            for l in t.split.iter().flatten().filter_map(|l| l.link.as_deref()) {
+                n.entry(l).or_default().1 += 1;
+            }
+        }
+        n.into_iter().filter(|(_, c)| !matches!(c, (2, 0) | (1, 1))).map(|(l, _)| l.to_string()).collect()
+    }
+
+    /// What is wrong with `cat` as the category of a transaction in account `acct`, when it names a transfer: there is
+    /// no other account by that name, or it is closed.
+    pub fn xfer_problem(&self, cat: &str, acct: &str) -> Option<String> {
+        let name = xfer_target(cat)?;
+        match self.acct_by_name(name) {
+            Some(t) if t.id != acct && t.closed => {
+                Some(format!("{} is closed. Reopen it first, or choose another account.", t.name))
+            }
+            Some(t) if t.id != acct => None,
+            _ => Some(format!("There is no other account called “{name}”. Choose one from the list.")),
+        }
+    }
+
+    /// What is wrong with `t`'s transfers as a transaction in account `acct`: [`Book::xfer_problem`] of its category,
+    /// or of each split line.
+    pub fn txn_problem(&self, t: &Txn, acct: &str) -> Option<String> {
+        match &t.split {
+            None => self.xfer_problem(&t.cat, acct),
+            Some(ls) => ls.iter().find_map(|l| self.xfer_problem(&l.cat, acct)),
+        }
+    }
+
     /// Keeps a transfer's other legs in step with `txn_id` in account `ai`: for a plain transaction, the one leg its
     /// "Transfer: <account>" category names; for a split, one leg per transfer line. Legs are made, moved, updated,
     /// or removed when nothing names them any more.
     pub fn sync_transfer(&mut self, ai: usize, txn_id: i64) {
         let Some(t) = self.accounts[ai].txns.iter().find(|t| t.id == txn_id).cloned() else { return };
         let from = format!("Transfer: {}", self.accounts[ai].name);
-        let target = |b: &Book, cat: &str| xfer_target(cat).and_then(|n| b.accounts.iter().position(|a| a.name == n)).filter(|&x| x != ai);
+        let target = |b: &Book, cat: &str| {
+            xfer_target(cat).and_then(|n| b.accounts.iter().position(|a| a.name == n)).filter(|&x| x != ai)
+        };
         let whole = if t.split.is_none() { target(self, &t.cat) } else { None };
         let other = self.find_linked(t.link.as_deref(), t.id);
         match whole {
@@ -276,7 +390,11 @@ impl Book {
             Some(to) => {
                 let link = t.link.clone().unwrap_or_else(|| format!("L{}", self.next_id()));
                 self.set_link(ai, txn_id, Some(link.clone()));
-                self.put_leg(to, other, Leg { link, date: &t.date, payee: &t.payee, amt: -t.amt, cat: &from, memo: None, hand: t.hand });
+                self.put_leg(
+                    to,
+                    other,
+                    Leg { link, date: &t.date, payee: &t.payee, amt: -t.amt, cat: &from, memo: None, hand: t.hand },
+                );
             }
         }
         for (k, l) in t.split.iter().flatten().enumerate() {
@@ -291,13 +409,29 @@ impl Book {
                 }
                 Some(to) => {
                     let link = owned.unwrap_or_else(|| format!("L{}", self.next_id()));
-                    self.put_leg(to, leg, Leg { link: link.clone(), date: &t.date, payee: &t.payee, amt: -l.amt, cat: &from,
-                        memo: Some(&l.memo), hand: t.hand });
+                    self.put_leg(
+                        to,
+                        leg,
+                        Leg {
+                            link: link.clone(),
+                            date: &t.date,
+                            payee: &t.payee,
+                            amt: -l.amt,
+                            cat: &from,
+                            memo: Some(&l.memo),
+                            hand: t.hand,
+                        },
+                    );
                     Some(link)
                 }
             };
-            if let Some(line) = self.accounts[ai].txns.iter_mut().find(|t| t.id == txn_id)
-                .and_then(|t| t.split.as_mut()).and_then(|ls| ls.get_mut(k)) {
+            if let Some(line) = self.accounts[ai]
+                .txns
+                .iter_mut()
+                .find(|t| t.id == txn_id)
+                .and_then(|t| t.split.as_mut())
+                .and_then(|ls| ls.get_mut(k))
+            {
                 line.link = link;
             }
         }
@@ -317,14 +451,18 @@ impl Book {
     /// The split a leg belongs to, when its other side is one line of a split: (account index, transaction).
     pub fn split_of(&self, leg: &Txn) -> Option<(usize, &Txn)> {
         let lk = leg.link.as_deref()?;
-        self.accounts.iter().enumerate().find_map(|(ai, a)| a.txns.iter()
-            .find(|t| t.split.iter().flatten().any(|l| l.link.as_deref() == Some(lk))).map(|t| (ai, t)))
+        self.accounts.iter().enumerate().find_map(|(ai, a)| {
+            a.txns.iter().find(|t| t.split.iter().flatten().any(|l| l.link.as_deref() == Some(lk))).map(|t| (ai, t))
+        })
     }
 
     /// Whether a split line of a transaction other than `not_id` carries `link` (a copy made by Duplicate,
     /// autofill or a bill, whose leg belongs to the original).
     fn line_elsewhere(&self, link: &str, not_id: i64) -> bool {
-        self.accounts.iter().flat_map(|a| &a.txns).filter(|t| t.id != not_id)
+        self.accounts
+            .iter()
+            .flat_map(|a| &a.txns)
+            .filter(|t| t.id != not_id)
             .any(|t| t.split.iter().flatten().any(|l| l.link.as_deref() == Some(link)))
     }
 
@@ -347,9 +485,25 @@ impl Book {
                     self.accounts[oa].txns.remove(ot);
                 }
                 let id = self.next_id();
-                self.accounts[to].txns.push(Txn { id, date: leg.date.to_string(), num: String::new(), payee: leg.payee.to_string(),
-                    cat: leg.cat.to_string(), amt: leg.amt, clr: String::new(), hand: leg.hand, link: Some(leg.link),
-                    memo: leg.memo.unwrap_or_default().to_string(), split: None, unrev: None, dl: None, bank: None, fitid: None, extra: Map::new() });
+                self.accounts[to].txns.push(Txn {
+                    qid: None,
+                    id,
+                    date: leg.date.to_string(),
+                    num: String::new(),
+                    payee: leg.payee.to_string(),
+                    cat: leg.cat.to_string(),
+                    amt: leg.amt,
+                    clr: Clr::No,
+                    hand: leg.hand,
+                    link: Some(leg.link),
+                    memo: leg.memo.unwrap_or_default().to_string(),
+                    split: None,
+                    unrev: None,
+                    dl: None,
+                    bank: None,
+                    fitid: None,
+                    extra: Map::new(),
+                });
             }
         }
         self.accounts[to].sort_txns();
@@ -381,7 +535,7 @@ struct Leg<'a> {
     hand: bool,
 }
 
-/// "Transfer: BofA Visa" -> "BofA Visa".
+/// "Transfer: Acme Visa" -> "Acme Visa".
 pub fn xfer_target(cat: &str) -> Option<&str> {
     cat.strip_prefix("Transfer: ")
 }
@@ -396,7 +550,7 @@ impl Account {
     }
 
     pub fn cleared(&self) -> i64 {
-        total(std::iter::once(self.opening).chain(self.txns.iter().filter(|t| !t.clr.is_empty()).map(|t| t.amt)))
+        total(std::iter::once(self.opening).chain(self.txns.iter().filter(|t| t.clr != Clr::No).map(|t| t.amt)))
     }
 
     /// Quicken 2017's money-out / money-in column names per account type (AccountTypes.plist).
@@ -429,11 +583,52 @@ impl Account {
 }
 
 impl Txn {
+    /// The transfer links it holds: its own, then its split lines'.
+    pub fn links(&self) -> impl Iterator<Item = &String> {
+        self.link.iter().chain(self.split.iter().flatten().filter_map(|l| l.link.as_ref()))
+    }
+
     pub fn cat_text(&self) -> String {
         match &self.split {
             Some(s) => format!("Split ({})", s.len()),
             None => self.cat.clone(),
         }
+    }
+}
+
+/// Saved as "" (not cleared), "c" (cleared) or "R" (reconciled). Anything else reads as not cleared.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[serde(from = "String", into = "&'static str")]
+pub enum Clr {
+    #[default]
+    No,
+    Cleared,
+    Reconciled,
+}
+
+impl Clr {
+    pub fn code(self) -> &'static str {
+        match self {
+            Clr::No => "",
+            Clr::Cleared => "c",
+            Clr::Reconciled => "R",
+        }
+    }
+}
+
+impl From<String> for Clr {
+    fn from(s: String) -> Self {
+        match s.as_str() {
+            "c" => Clr::Cleared,
+            "R" => Clr::Reconciled,
+            _ => Clr::No,
+        }
+    }
+}
+
+impl From<Clr> for &'static str {
+    fn from(c: Clr) -> Self {
+        c.code()
     }
 }
 
@@ -484,9 +679,9 @@ impl Filters {
             _ => {}
         }
         let ok = match self.status.as_str() {
-            "unc" => t.clr.is_empty(),
-            "clr" => t.clr == "c",
-            "rec" => t.clr == "R",
+            "unc" => t.clr == Clr::No,
+            "clr" => t.clr == Clr::Cleared,
+            "rec" => t.clr == Clr::Reconciled,
             "unrev" => t.unrev.is_some(),
             "uncat" => t.cat.is_empty() && t.split.is_none(),
             "lastdl" => t.dl.is_some() && t.dl == a.last_dl(),
@@ -499,8 +694,14 @@ impl Filters {
         if q.is_empty() {
             return true;
         }
-        let mut hay = vec![t.payee.clone(), t.cat_text(), t.num.clone(), t.memo.clone(), m(t.amt.abs()),
-            format!("{}.{:02}", t.amt.abs() / 100, t.amt.abs() % 100)];
+        let mut hay = vec![
+            t.payee.clone(),
+            t.cat_text(),
+            t.num.clone(),
+            t.memo.clone(),
+            m(t.amt.abs()),
+            format!("{}.{:02}", t.amt.abs() / 100, t.amt.abs() % 100),
+        ];
         for l in t.split.iter().flatten() {
             hay.push(l.cat.clone());
             hay.push(l.memo.clone());
@@ -510,201 +711,4 @@ impl Filters {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    pub fn sample() -> Book {
-        Book::from_json(include_str!("../fixtures/sample-book.json")).unwrap()
-    }
-
-    #[test]
-    fn sample_round_trips_whole() {
-        let text = include_str!("../fixtures/sample-book.json");
-        let a: Value = serde_json::from_str(text).unwrap();
-        let b: Value = serde_json::from_str(&sample().to_json()).unwrap();
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn fields_from_a_newer_version_survive_a_save() {
-        let mut v: Value = serde_json::from_str(&sample().to_json()).unwrap();
-        v["futureKey"] = 7.into();
-        v["groups"][0]["color"] = "teal".into();
-        v["accounts"][0]["futureAcct"] = true.into();
-        v["accounts"][0]["txns"][0]["futureTxn"] = 1.into();
-        v["security"]["futureSec"] = "x".into();
-        v["reminders"][0]["futureRem"] = 2.into();
-        let split = v["accounts"].as_array_mut().unwrap().iter_mut()
-            .flat_map(|a| a["txns"].as_array_mut().unwrap().iter_mut())
-            .find(|t| t["split"].is_array()).expect("the sample has a split");
-        split["split"][0]["futureLine"] = 3.into();
-        let back: Value = serde_json::from_str(&Book::from_json(&v.to_string()).unwrap().to_json()).unwrap();
-        assert_eq!(back, v);
-    }
-
-    #[test]
-    fn bad_dates_and_unnegatable_amounts_are_damaged() {
-        let good: Value = serde_json::from_str(&sample().to_json()).unwrap();
-        let breaks: [(&str, fn(&mut Value)); 8] = [
-            ("short date", |v| v["accounts"][0]["txns"][0]["date"] = "20".into()),
-            ("not a real day", |v| v["accounts"][0]["txns"][0]["date"] = "2026-02-30".into()),
-            ("multibyte date", |v| v["accounts"][0]["txns"][0]["date"] = "2026-1é-01".into()),
-            ("i64::MIN amount", |v| v["accounts"][0]["txns"][0]["amt"] = i64::MIN.into()),
-            ("i64::MIN opening", |v| v["accounts"][0]["opening"] = i64::MIN.into()),
-            ("reminder date", |v| v["reminders"][0]["next"] = "soon".into()),
-            ("amount past i64", |v| v["reminders"][0]["amt"] = (u64::MAX).into()),
-            ("key date", |v| v["security"]["keySaved"] = "yesterday".into()),
-        ];
-        for (what, f) in breaks {
-            let mut v = good.clone();
-            f(&mut v);
-            assert_eq!(Book::from_json(&v.to_string()), Err(LoadError::Damaged), "{what}");
-        }
-        let mut v = good.clone();
-        v["accounts"][0]["txns"][0]["amt"] = (-i64::MAX).into();
-        assert!(Book::from_json(&v.to_string()).is_ok(), "the largest amounts still load");
-    }
-
-    #[test]
-    fn sums_stop_at_the_largest_amount_instead_of_wrapping() {
-        let mut b = sample();
-        for a in &mut b.accounts {
-            a.opening = i64::MAX - 1;
-            for t in &mut a.txns {
-                t.amt = i64::MAX - 7;
-            }
-        }
-        assert_eq!(b.net_worth(), i64::MAX);
-        assert_eq!(b.accounts[0].balance(), i64::MAX);
-        for a in &mut b.accounts {
-            a.opening = -i64::MAX;
-            for t in &mut a.txns {
-                t.amt = -i64::MAX;
-            }
-        }
-        assert_eq!(b.net_worth(), -i64::MAX, "never i64::MIN, so it can be negated");
-        let mut s = crate::controller::tests::sample();
-        s.replace_book(&b.to_json()).unwrap();
-        for v in ["view-reports", "view-bills", "view-all", "reconcile"] {
-            crate::controller::tests::go(&mut s, crate::controller::Intent::Menu { id: v.into() });
-        }
-        for id in ["cat", "payee", "incexp", "worth", "txns"] {
-            crate::controller::tests::go(&mut s, crate::controller::Intent::RepOpen { id: id.into() });
-        }
-    }
-
-    #[test]
-    fn damaged_books_are_refused() {
-        for bad in [r#"{"seq":1,"accounts":5}"#, "not json", r#"{"seq":1.5}"#, "[]"] {
-            assert_eq!(Book::from_json(bad), Err(LoadError::Damaged), "{bad}");
-        }
-    }
-
-    #[test]
-    fn each_transfer_line_of_a_split_has_its_own_leg_kept_in_step() {
-        let mut b = sample();
-        let chk = b.accounts.iter().position(|a| a.id == "chk").unwrap();
-        let bal = |b: &Book, id: &str| b.acct(id).unwrap().balance();
-        let (sav0, visa0) = (bal(&b, "sav"), bal(&b, "visa"));
-        let line = |cat: &str, memo: &str, amt: i64| Line { cat: cat.into(), memo: memo.into(), amt, link: None, extra: Map::new() };
-        let id = b.next_id();
-        b.accounts[chk].txns.push(Txn { id, date: "2026-12-10".into(), num: "".into(), payee: "Paycheck".into(), cat: "".into(),
-            amt: 100000, clr: "".into(), hand: true, link: None, memo: "".into(),
-            split: Some(vec![line("Income: Pension", "", 130000), line("Transfer: BofA Savings", "to savings", -20000),
-                line("Transfer: BofA Visa", "", -10000)]), unrev: None, dl: None, bank: None, fitid: None, extra: Map::new() });
-        b.sync_transfer(chk, id);
-        assert_eq!((bal(&b, "sav"), bal(&b, "visa")), (sav0 + 20000, visa0 + 10000));
-        let leg = b.acct("sav").unwrap().txns.iter().find(|t| t.memo == "to savings").unwrap().clone();
-        assert_eq!((leg.cat.as_str(), leg.payee.as_str(), leg.date.as_str()), ("Transfer: BofA Checking", "Paycheck", "2026-12-10"));
-        assert_eq!(b.split_of(&leg).map(|(_, t)| t.id), Some(id));
-
-        // The savings line changes and the Visa line goes: its leg goes with it, and nothing else moves.
-        let t = b.accounts[chk].txns.iter_mut().find(|t| t.id == id).unwrap();
-        let was: Vec<String> = t.split.iter().flatten().filter_map(|l| l.link.clone()).collect();
-        let ls = t.split.as_mut().unwrap();
-        ls[1].amt = -25000;
-        ls[0].amt = 125000;
-        ls.pop();
-        b.sync_transfer(chk, id);
-        b.drop_legs(&was);
-        assert_eq!((bal(&b, "sav"), bal(&b, "visa")), (sav0 + 25000, visa0));
-        assert_eq!(b.acct("sav").unwrap().txns.iter().filter(|t| t.payee == "Paycheck").count(), 1, "updated, not made again");
-
-        // A copy (Duplicate, autofill, a bill) gets legs of its own; the original keeps its leg.
-        let mut copy = b.accounts[chk].txns.iter().find(|t| t.id == id).unwrap().clone();
-        copy.id = b.next_id();
-        let cid = copy.id;
-        b.accounts[chk].txns.push(copy);
-        b.sync_transfer(chk, cid);
-        assert_eq!(bal(&b, "sav"), sav0 + 50000);
-        assert!(b.split_of(&leg).is_some_and(|(_, t)| t.id == id));
-
-        // Deleting the original (as the register does) takes only its own leg.
-        let gone: Vec<String> = b.accounts[chk].txns.iter().find(|t| t.id == id).unwrap().split.iter().flatten().filter_map(|l| l.link.clone()).collect();
-        b.accounts[chk].txns.retain(|t| t.id != id);
-        b.drop_legs(&gone);
-        assert_eq!(bal(&b, "sav"), sav0 + 25000);
-    }
-
-    #[test]
-    fn transfers_follow_their_category() {
-        let mut b = sample();
-        let chk = b.accounts.iter().position(|a| a.id == "chk").unwrap();
-        let id = b.next_id();
-        let t = Txn { id, date: "2026-12-10".into(), num: "".into(), payee: "Move".into(), cat: "Transfer: BofA Savings".into(),
-            amt: -5000, clr: "".into(), hand: true, link: None, memo: "".into(), split: None, unrev: None, dl: None,
-            bank: None, fitid: None, extra: Map::new() };
-        b.accounts[chk].txns.push(t);
-        let before_sav = b.acct("sav").unwrap().balance();
-        b.sync_transfer(chk, id);
-        assert_eq!(b.acct("sav").unwrap().balance(), before_sav + 5000);
-        b.accounts[chk].txns.iter_mut().find(|t| t.id == id).unwrap().cat = "Household".into();
-        b.sync_transfer(chk, id);
-        assert_eq!(b.acct("sav").unwrap().balance(), before_sav);
-    }
-
-    #[test]
-    fn a_transfer_moved_to_another_account_takes_its_other_side_along() {
-        use crate::controller::tests::{go, sample, with};
-        use crate::controller::Intent;
-        let mut s = sample();
-        let n = |s: &crate::controller::Session, a: &str| s.book.acct(a).unwrap().txns.iter().filter(|t| t.payee == "Move it").count();
-        go(&mut s, Intent::Edit { id: None });
-        with(&mut s, Intent::SaveEdit, &[("edit.payee", "Move it"), ("edit.out", "10.00"), ("edit.cat", "Transfer: BofA Savings")]);
-        assert_eq!((n(&s, "sav"), n(&s, "visa")), (1, 0));
-        let id = s.ui.sel.unwrap();
-        go(&mut s, Intent::Edit { id: Some(id) });
-        with(&mut s, Intent::SaveEdit, &[("edit.cat", "Transfer: BofA Visa")]);
-        assert_eq!((n(&s, "sav"), n(&s, "visa")), (0, 1));
-        let t = s.cur().unwrap().txn(id).unwrap().clone();
-        assert_eq!(s.book.find_linked(t.link.as_deref(), t.id).map(|(a, _)| s.book.accounts[a].id.as_str()), Some("visa"));
-    }
-
-    #[test]
-    fn a_split_line_that_stops_being_a_transfer_takes_its_other_side_away() {
-        use crate::controller::tests::{go, sample, with};
-        use crate::controller::Intent;
-        let mut s = sample();
-        let legs = |s: &crate::controller::Session| s.book.acct("sav").unwrap().txns.iter().filter(|t| t.payee == "Paycheck").count();
-        go(&mut s, Intent::Edit { id: None });
-        with(&mut s, Intent::OpenSplit { id: None }, &[("edit.payee", "Paycheck"), ("edit.in", "500.00")]);
-        with(&mut s, Intent::SplitDone, &[("split.0.cat", "Income: Pension"), ("split.0.amt", "300.00"),
-            ("split.1.cat", "Transfer: BofA Savings"), ("split.1.amt", "200.00")]);
-        go(&mut s, Intent::SaveEdit);
-        assert_eq!(legs(&s), 1);
-        let id = s.ui.sel.unwrap();
-        go(&mut s, Intent::Edit { id: Some(id) });
-        go(&mut s, Intent::OpenSplit { id: Some(id) });
-        with(&mut s, Intent::SplitDone, &[("split.1.cat", "Gifts")]);
-        go(&mut s, Intent::SaveEdit);
-        assert_eq!(legs(&s), 0);
-        assert!(s.book.find_linked(Some("no such link"), 0).is_none());
-    }
-
-    #[test]
-    fn a_filter_the_register_doesnt_have_is_ignored() {
-        let mut f = Filters::default();
-        f.set("colour", "blue");
-        assert!(!f.active());
-    }
-}
+pub(crate) mod tests;

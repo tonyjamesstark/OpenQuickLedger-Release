@@ -12,6 +12,24 @@ fn dir(name: &str) -> PathBuf {
     d
 }
 
+/// A saved book the app reads, told apart from another by `n`.
+fn good(n: i64) -> String {
+    oql_core::model::Book { seq: n, ..Default::default() }.to_json()
+}
+
+fn store_on(d: &Path, kc: &MemKeychain, today: &str) -> SqlStore {
+    let mut s = store(d, kc);
+    s.today = Some(today.into());
+    s
+}
+
+fn names(d: &Path) -> Vec<String> {
+    let mut v: Vec<String> =
+        std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
+    v.sort();
+    v
+}
+
 fn store(d: &Path, kc: &MemKeychain) -> SqlStore {
     SqlStore::new(d, Box::new(kc.clone()))
 }
@@ -66,7 +84,11 @@ fn with_the_password_on_only_the_password_or_the_recovery_key_opens_it() {
     s.set_password(Some("elm road")).unwrap();
     let mut s = store(&d, &kc);
     s.open().unwrap();
-    assert_eq!(s.unlock(Secret::Password("maple street")).unwrap_err(), Refused::Wrong, "the old password stops working");
+    assert_eq!(
+        s.unlock(Secret::Password("maple street")).unwrap_err(),
+        Refused::Wrong,
+        "the old password stops working"
+    );
     assert_eq!(s.unlock(Secret::Password("elm road")).unwrap(), "{}");
     s.set_password(None).unwrap();
     assert_eq!(book(store(&d, &kc).open().unwrap()), "{}", "password off: opens without asking");
@@ -109,13 +131,13 @@ fn daily_backups_are_encrypted_kept_for_two_weeks_and_open_with_the_recovery_key
     let kc = MemKeychain::default();
     let mut s = store(&d, &kc);
     s.open().unwrap();
-    s.save(r#"{"day":0}"#).unwrap();
+    s.save(&good(0)).unwrap();
     s.set_recovery("OLDKEY").unwrap();
     for day in 1..=16 {
         let mut s = store(&d, &kc);
         s.today = Some(format!("2026-12-{day:02}"));
         s.open().unwrap();
-        s.save(&format!(r#"{{"day":{day}}}"#)).unwrap();
+        s.save(&good(day)).unwrap();
     }
     let s = store(&d, &kc);
     let all = s.backups().unwrap();
@@ -125,7 +147,7 @@ fn daily_backups_are_encrypted_kept_for_two_weeks_and_open_with_the_recovery_key
     assert!(std::fs::read_dir(s.backups_dir()).unwrap().count() == 28, "each backup has its keys, nothing else");
 
     // A new recovery key opens the old backups too.
-    let mut s = store(&d, &kc);
+    let mut s = store_on(&d, &kc, "2026-12-16");
     s.open().unwrap();
     s.set_recovery(REC).unwrap();
     let elsewhere = dir("restored");
@@ -135,21 +157,174 @@ fn daily_backups_are_encrypted_kept_for_two_weeks_and_open_with_the_recovery_key
     let mut r = store(&elsewhere, &MemKeychain::default());
     assert!(matches!(r.open().unwrap(), Opened::Locked(Lock::NoKey)));
     assert_eq!(r.unlock(Secret::Recovery("OLDKEY")).unwrap_err(), Refused::Wrong);
-    assert_eq!(r.unlock(Secret::Recovery(REC)).unwrap(), r#"{"day":2}"#, "the backup made on the 3rd holds the 2nd's book");
+    assert_eq!(r.unlock(Secret::Recovery(REC)).unwrap(), good(2), "the backup made on the 3rd holds the 2nd's book");
 }
 
 #[test]
 fn a_book_json_from_before_becomes_the_encrypted_store() {
     let d = dir("migrate");
     std::fs::create_dir_all(&d).unwrap();
-    for n in ["book.json", "book.json.bak"] {
-        std::fs::write(d.join(n), r#"{"from":"before"}"#).unwrap();
+    for n in ["book.json", "book.json.bak", "book.json.tmp"] {
+        std::fs::write(d.join(n), good(7)).unwrap();
     }
     let kc = MemKeychain::default();
-    assert_eq!(book(store(&d, &kc).open().unwrap()), r#"{"from":"before"}"#);
-    assert!(!d.join("book.json").exists() && !d.join("book.json.bak").exists(), "no plain copy is left");
-    assert_eq!(book(store(&d, &kc).open().unwrap()), r#"{"from":"before"}"#);
+    assert_eq!(book(store(&d, &kc).open().unwrap()), good(7));
+    assert!(
+        !d.join("book.json").exists() && !d.join("book.json.bak").exists() && !d.join("book.json.tmp").exists(),
+        "no plain copy is left"
+    );
+    assert_eq!(book(store(&d, &kc).open().unwrap()), good(7));
     assert_eq!(plain_read(&d.join("book.db")).unwrap_err(), "file is not a database");
+}
+
+#[test]
+fn a_book_json_that_does_not_read_is_handed_over_and_nothing_is_deleted_or_made() {
+    let d = dir("migrate-damaged");
+    std::fs::create_dir_all(&d).unwrap();
+    let bad = r#"{"seq": 3, "accounts": [trunc"#;
+    std::fs::write(d.join("book.json"), bad).unwrap();
+    std::fs::write(d.join("book.json.bak"), good(3)).unwrap();
+    std::fs::write(d.join("book.json.tmp"), "half").unwrap();
+    let kc = MemKeychain::default();
+    assert_eq!(book(store(&d, &kc).open().unwrap()), bad, "the core shows its damage message for this");
+    let kept = ["book.json", "book.json.bak", "book.json.tmp"];
+    assert_eq!(names(&d), kept, "no book.db was made and nothing was deleted");
+    assert_eq!(book(store(&d, &kc).open().unwrap()), bad, "a later open still finds book.json");
+    assert_eq!(names(&d), kept);
+}
+
+#[test]
+fn a_store_a_crash_left_empty_migrates_book_json_again() {
+    let d = dir("migrate-crash");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("book.json"), good(4)).unwrap();
+    let kc = MemKeychain::default();
+    store(&d, &kc).open().unwrap();
+    // The state a crash leaves between making book.db and its first save: the table exists, empty.
+    let c = oql_store::connect(&d.join("book.db"), &kc.get_key().unwrap(), false).unwrap();
+    c.execute_batch("DELETE FROM doc").unwrap();
+    drop(c);
+    std::fs::write(d.join("book.json"), good(4)).unwrap();
+    assert_eq!(book(store(&d, &kc).open().unwrap()), good(4));
+    assert!(!d.join("book.json").exists());
+    assert_eq!(book(store(&d, &kc).open().unwrap()), good(4));
+}
+
+#[test]
+fn a_zero_byte_book_db_migrates_book_json_else_is_damage_when_backups_exist_else_fresh() {
+    let d = dir("zero-byte");
+    let kc = MemKeychain::default();
+    let mut s = store_on(&d, &kc, "2026-12-01");
+    s.open().unwrap();
+    s.save(&good(1)).unwrap();
+    drop(s);
+    assert!(matches!(store_on(&d, &kc, "2026-12-01").open().unwrap(), Opened::Book(_)));
+    std::fs::write(d.join("book.db"), b"").unwrap();
+    let e = store_on(&d, &kc, "2026-12-02").open().err().unwrap();
+    assert!(e.contains("damaged") && e.contains("backups folder"), "{e}");
+    std::fs::write(d.join("book.json"), good(9)).unwrap();
+    assert_eq!(book(store_on(&d, &kc, "2026-12-02").open().unwrap()), good(9));
+    assert!(!d.join("book.json").exists());
+
+    let d = dir("zero-byte-fresh");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("book.db"), b"").unwrap();
+    assert!(matches!(store_on(&d, &kc, "2026-12-02").open().unwrap(), Opened::Fresh));
+}
+
+#[test]
+fn a_book_db_without_a_doc_table_or_a_saved_book_is_damage_when_backups_exist() {
+    let d = dir("no-doc");
+    let kc = MemKeychain::default();
+    let mut s = store_on(&d, &kc, "2026-12-01");
+    s.open().unwrap();
+    s.save(&good(1)).unwrap();
+    drop(s);
+    store_on(&d, &kc, "2026-12-01").open().unwrap();
+    let c = oql_store::connect(&d.join("book.db"), &kc.get_key().unwrap(), false).unwrap();
+    c.execute_batch("DROP TABLE doc").unwrap();
+    drop(c);
+    let e = store_on(&d, &kc, "2026-12-02").open().err().unwrap();
+    assert!(e.contains("damaged") && e.contains("backups folder"), "{e}");
+    std::fs::remove_dir_all(d.join("backups")).unwrap();
+    assert!(matches!(store_on(&d, &kc, "2026-12-02").open().unwrap(), Opened::Fresh), "no backups: a first run");
+}
+
+#[test]
+fn a_damaged_book_never_pushes_good_backups_out() {
+    let d = dir("rollover");
+    let kc = MemKeychain::default();
+    for day in 1..=14 {
+        let mut s = store_on(&d, &kc, &format!("2027-01-{day:02}"));
+        s.open().unwrap();
+        s.save(&good(day)).unwrap();
+    }
+    let damaged = r#"{"v":2,"accounts":"moved"}"#;
+    let mut s = store_on(&d, &kc, "2027-01-14");
+    s.open().unwrap();
+    s.save(damaged).unwrap();
+    let before = store_on(&d, &kc, "2027-01-14").backups().unwrap();
+    for day in 15..=34 {
+        let mut s = store_on(&d, &kc, &format!("2027-01-{day:02}"));
+        assert_eq!(book(s.open().unwrap()), damaged);
+    }
+    assert_eq!(store_on(&d, &kc, "2027-01-14").backups().unwrap(), before, "backups are as they were");
+    let key = kc.get_key().unwrap();
+    for b in &before {
+        let c = oql_store::connect(b, &key, false).unwrap();
+        let j: String = c.query_row("SELECT json FROM doc", [], |r| r.get(0)).unwrap();
+        assert!(oql_core::model::Book::from_json(&j).is_ok(), "{b:?}");
+    }
+}
+
+#[test]
+fn a_second_open_on_the_same_day_keeps_the_first_backup_of_that_day() {
+    let d = dir("same-day");
+    let kc = MemKeychain::default();
+    let mut s = store_on(&d, &kc, "2026-12-01");
+    s.open().unwrap();
+    s.save(&good(1)).unwrap();
+    store_on(&d, &kc, "2026-12-01").open().unwrap();
+    let mut s = store_on(&d, &kc, "2026-12-01");
+    s.open().unwrap();
+    s.save(&good(2)).unwrap();
+    store_on(&d, &kc, "2026-12-01").open().unwrap();
+    let all = store_on(&d, &kc, "2026-12-01").backups().unwrap();
+    assert_eq!(all.len(), 1);
+    let c = oql_store::connect(&all[0], &kc.get_key().unwrap(), false).unwrap();
+    let j: String = c.query_row("SELECT json FROM doc", [], |r| r.get(0)).unwrap();
+    assert_eq!(j, good(1), "the day's first backup was not replaced");
+}
+
+#[test]
+fn a_keychain_that_cannot_be_read_is_a_missing_key() {
+    use oql_store::keychain::Keychain;
+    struct Broken;
+    impl Keychain for Broken {
+        fn get(&self) -> Result<Option<oql_store::wrap::Key>, String> {
+            Err("the Keychain is locked".into())
+        }
+        fn set(&self, _: &oql_store::wrap::Key) -> Result<(), String> {
+            Ok(())
+        }
+        fn delete(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let broken = || SqlStore::new(&dir("never"), Box::new(Broken));
+    assert_eq!(broken().open().err().unwrap(), "the Keychain is locked", "a new book can't keep its key");
+
+    let d = dir("keychain-error");
+    let kc = MemKeychain::default();
+    let mut s = store(&d, &kc);
+    s.open().unwrap();
+    s.save(&good(1)).unwrap();
+    s.set_recovery(REC).unwrap();
+    assert!(matches!(SqlStore::new(&d, Box::new(Broken)).open().unwrap(), Opened::Locked(Lock::NoKey)));
+    s.set_password(Some("maple street")).unwrap();
+    let mut s = SqlStore::new(&d, Box::new(Broken));
+    assert!(matches!(s.open().unwrap(), Opened::Locked(Lock::Password)));
+    assert_eq!(s.unlock(Secret::Password("maple street")).unwrap(), good(1));
 }
 
 #[test]

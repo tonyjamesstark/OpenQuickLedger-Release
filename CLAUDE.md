@@ -38,8 +38,10 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 - `local` is the working branch. Feature branches start from `local`. Its work goes to
   `origin` (never `public`) only when the developer asks for that push or approves it
   specifically; the pre-push hook refuses it otherwise, so such a push is the developer's.
-- Finished work is squash-merged onto `main`: one commit whose tree is the feature branch's,
-  on top of `main` (`git commit-tree <feature>^{tree} -p main`, then move `main` to it). Then
+- `local` is the branch of record for all integrated work: finished feature work is
+  fast-forwarded onto it (`git fetch . <feature>:local`).
+- `local` is squash-merged onto `main`: one commit whose tree is `local`'s, on top of `main`
+  (`git commit-tree local^{tree} -p main`, then move `main` to it; `push--go.sh` does this). Then
   `main` goes to both remotes from a `--go` script the developer runs. `main` never carries
   `local`'s individual commits.
 - `.git/hooks/pre-push` refuses any branch but `main`, deletes, and any commit from `local`'s

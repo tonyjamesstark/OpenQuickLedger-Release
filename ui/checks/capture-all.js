@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const settle = require('./settle');
 const [url, out, snaps] = process.argv.slice(2);
-const fixture = path.join(__dirname, 'fixtures', 'bofa-checking.qfx');
+const fixture = path.join(__dirname, 'fixtures', 'acme-checking.qfx');
 
 const screens = {
   register: async (p) => p.click('[data-acct=chk]'),

@@ -22,5 +22,9 @@ serde_json = { workspace = true }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSView", "NSWindow"] }
 
+[features]
+# Lets the e2e run answer the Quicken Open dialog through OQL_E2E_QUICKEN. Never in a build for the user.
+e2e = []
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }

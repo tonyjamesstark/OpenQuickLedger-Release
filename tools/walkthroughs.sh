@@ -8,13 +8,29 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 cargo build -q -p oql_devserver -p qmac_reader || exit 2
-port=$((20000 + $$ % 20000))
 shots=$(mktemp -d)
 log=$(mktemp)
-"${CARGO_TARGET_DIR:-target}/debug/oql_devserver" "$port" >"$log" 2>&1 &
+# Port 0: the server takes a free port and prints its address once it is listening.
+"${CARGO_TARGET_DIR:-target}/debug/oql_devserver" 0 >"$log" 2>&1 &
 server=$!
-trap 'curl -s -X POST "http://127.0.0.1:$port/quit" >/dev/null; sleep 1; kill $server 2>/dev/null; rm -rf "$shots" "$log"' EXIT
-sleep 1
+port=
+# A clean quit lets an instrumented server (tools/coverage.sh) write its profile.
+stop() {
+  [ -n "$port" ] && curl -s -X POST "http://127.0.0.1:$port/quit" >/dev/null
+  n=0
+  while kill -0 $server 2>/dev/null && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+  kill $server 2>/dev/null
+  rm -rf "$shots" "$log"
+}
+trap stop EXIT
+i=0
+while [ -z "$port" ] && [ $i -lt 100 ]; do
+  port=$(sed -n 's|^http://127.0.0.1:\([0-9]*\)/.*|\1|p' "$log" | head -1)
+  kill -0 $server 2>/dev/null || break
+  [ -z "$port" ] && sleep 0.1
+  i=$((i + 1))
+done
+[ -n "$port" ] || { echo "the dev server didn't start:"; cat "$log"; exit 2; }
 names=${*:-$(ls ui/checks/*-walkthrough.js | sed 's|.*/||; s|-walkthrough.js||')}
 bad=0
 for w in $names; do

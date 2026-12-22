@@ -41,10 +41,11 @@ async fn save_key_file(app: AppHandle, text: String) -> Result<Option<(String, S
 }
 
 /// Asks for the Quicken 2017 file with the system Open dialog and returns its path, or None if the person cancelled.
-/// A `.quicken2017` file is a bundle: the Mac's Open dialog lets it be picked as one file. The e2e run sets
-/// OQL_E2E_QUICKEN to answer without the dialog, which WebDriver can't reach.
+/// A `.quicken2017` file is a bundle: the Mac's Open dialog lets it be picked as one file. A build with the `e2e`
+/// feature answers with OQL_E2E_QUICKEN instead, since WebDriver can't reach the dialog.
 #[tauri::command]
 async fn pick_quicken(app: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(feature = "e2e")]
     if let Ok(path) = std::env::var("OQL_E2E_QUICKEN") {
         return Ok(Some(path));
     }
@@ -60,30 +61,39 @@ async fn pick_quicken(app: AppHandle) -> Result<Option<String>, String> {
     Ok(Some(chosen.into_path().map_err(|e| e.to_string())?.to_string_lossy().into_owned()))
 }
 
+/// Prints the page; true when it was printed, false when the person cancelled the print sheet.
 #[tauri::command]
-fn print_page(window: tauri::WebviewWindow) -> Result<(), String> {
+async fn print_page(window: tauri::WebviewWindow) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
-    return window.with_webview(mac_print).map_err(|e| e.to_string());
+    {
+        // The print sheet must open on the main thread, which `with_webview` runs the closure on; waiting here, on
+        // the command's own thread, keeps that thread free to run it.
+        let (tx, rx) = std::sync::mpsc::channel();
+        window.with_webview(move |w| drop(tx.send(mac_print(w)))).map_err(|e| e.to_string())?;
+        return rx.recv().map_err(|e| e.to_string());
+    }
     #[cfg(not(target_os = "macos"))]
-    window.print().map_err(|e| e.to_string())
+    window.print().map(|()| true).map_err(|e| e.to_string())
 }
 
 /// wry's own macOS print (0.58) never sizes the print operation's view, and then the print sheet doesn't show.
-/// The same steps, with the view sized to the web view as in Apple's WKWebView printing sample.
+/// The same steps, with the view sized to the web view as in Apple's WKWebView printing sample. False when cancelled.
 #[cfg(target_os = "macos")]
-fn mac_print(webview: tauri::webview::PlatformWebview) {
+fn mac_print(webview: tauri::webview::PlatformWebview) -> bool {
     use objc2_app_kit::NSPrintInfo;
     use objc2_web_kit::WKWebView;
     unsafe {
         let view: &WKWebView = &*webview.inner().cast();
-        let Some(window) = view.window() else { return };
+        if view.window().is_none() {
+            return false;
+        }
         let op = view.printOperationWithPrintInfo(&NSPrintInfo::sharedPrintInfo());
         if let Some(v) = op.view() {
             v.setFrame(view.bounds());
         }
         op.setShowsPrintPanel(true);
         op.setShowsProgressPanel(true);
-        op.runOperationModalForWindow_delegate_didRunSelector_contextInfo(&window, None, None, std::ptr::null_mut());
+        op.runOperation()
     }
 }
 
@@ -132,7 +142,14 @@ fn main() {
         .on_menu_event(|app, event| {
             let _ = app.emit("menu", event.id().as_ref());
         })
-        .invoke_handler(tauri::generate_handler![dispatch, save_key_file, pick_quicken, print_page, context_menu, menu_states])
+        .invoke_handler(tauri::generate_handler![
+            dispatch,
+            save_key_file,
+            pick_quicken,
+            print_page,
+            context_menu,
+            menu_states
+        ])
         .run(tauri::generate_context!())
         .expect("OpenQuickLedger could not start");
 }

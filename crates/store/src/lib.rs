@@ -7,6 +7,7 @@ pub mod wrap;
 
 use std::path::{Path, PathBuf};
 
+use oql_core::model::Book;
 use oql_core::{Lock, Opened, Refused, Secret, Store};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -40,13 +41,16 @@ pub fn connect(path: &Path, key: &Key, create: bool) -> Result<Connection, Strin
         flags |= OpenFlags::SQLITE_OPEN_CREATE;
     }
     let c = Connection::open_with_flags(path, flags).map_err(|e| e.to_string())?;
-    c.execute_batch(&format!("PRAGMA key = \"x'{}'\"; PRAGMA temp_store = MEMORY;", key_hex(key))).map_err(|e| e.to_string())?;
+    c.execute_batch(&format!("PRAGMA key = \"x'{}'\"; PRAGMA temp_store = MEMORY;", key_hex(key)))
+        .map_err(|e| e.to_string())?;
     c.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string())?;
     Ok(c)
 }
 
 fn utc_today() -> String {
-    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86_400).unwrap_or(0) as i64;
+    let days =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86_400).unwrap_or(0)
+            as i64;
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -107,7 +111,10 @@ impl SqlStore {
     /// The backup databases, oldest first.
     pub fn backups(&self) -> Result<Vec<PathBuf>, String> {
         let mut v: Vec<PathBuf> = match std::fs::read_dir(self.backups_dir()) {
-            Ok(rd) => rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "db")).collect(),
+            Ok(rd) => rd
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "db"))
+                .collect(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
             Err(e) => return Err(e.to_string()),
         };
@@ -150,10 +157,14 @@ impl SqlStore {
         // Its own connection: ATTACH creates the file only on a connection opened with the create flag.
         let c = connect(&self.db_path(), &key, true)?;
         let lit = tmp.to_string_lossy().replace('\'', "''");
-        c.execute_batch(&format!("ATTACH DATABASE '{lit}' AS b KEY \"x'{}'\"; SELECT sqlcipher_export('b'); DETACH DATABASE b;",
-            key_hex(&key))).map_err(|e| e.to_string())?;
+        c.execute_batch(&format!(
+            "ATTACH DATABASE '{lit}' AS b KEY \"x'{}'\"; SELECT sqlcipher_export('b'); DETACH DATABASE b;",
+            key_hex(&key)
+        ))
+        .map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
-        let keys = std::fs::read(self.keys_path()).unwrap_or_else(|_| serde_json::to_vec(&Keys { v: 1, ..Keys::default() }).unwrap());
+        let keys = std::fs::read(self.keys_path())
+            .unwrap_or_else(|_| serde_json::to_vec(&Keys { v: 1, ..Keys::default() }).unwrap());
         write_atomic(&path.with_extension("keys"), &keys)?;
         let all = self.backups()?;
         for old in &all[..all.len().saturating_sub(BACKUPS)] {
@@ -163,34 +174,60 @@ impl SqlStore {
         Ok(())
     }
 
-    /// Opened with `key`: the book, or Fresh when nothing was saved in it yet. Today's backup is made.
+    /// Opened with `key`: the book, or Fresh when nothing was saved in it yet. Today's backup is made only
+    /// when the saved document reads as a book, so a damaged one never pushes good backups out.
     fn opened(&mut self, key: Key) -> Result<Opened, String> {
         self.key = Some(key);
         self.conn = None;
-        let doc = self.read_doc()?;
-        if doc.is_some() {
-            // A backup that fails must not keep the book from opening.
-            let _ = self.backup();
+        match self.read_doc()? {
+            Some(doc) => {
+                if Book::from_json(&doc).is_ok() {
+                    // A backup that fails must not keep the book from opening.
+                    let _ = self.backup();
+                }
+                Ok(Opened::Book(doc))
+            }
+            None => {
+                if let Some(o) = self.migrate()? {
+                    return Ok(o);
+                }
+                if self.backups()?.is_empty() {
+                    Ok(Opened::Fresh)
+                } else {
+                    Err("the saved accounts file is damaged or empty; copies from the last few days are in its \
+                        backups folder"
+                        .into())
+                }
+            }
         }
-        Ok(doc.map_or(Opened::Fresh, Opened::Book))
     }
 
-    /// An install from before the store: book.json becomes book.db, and the plain copies are deleted.
-    fn migrate(&mut self, json: &str) -> Result<(), String> {
-        self.save(json)?;
+    /// An install from before the store: a book.json that reads becomes book.db; once book.db is read back
+    /// equal, the plain copies are deleted. One that doesn't read is handed over as it is (the core calls it
+    /// damaged and never saves over it) and nothing is saved or deleted.
+    fn migrate(&mut self) -> Result<Option<Opened>, String> {
+        let Ok(json) = std::fs::read_to_string(self.dir.join("book.json")) else { return Ok(None) };
+        if Book::from_json(&json).is_err() {
+            return Ok(Some(Opened::Book(json)));
+        }
+        self.save(&json)?;
+        self.conn = None;
+        if self.read_doc()?.as_deref() != Some(json.as_str()) {
+            return Err("the accounts could not be moved into the new file; your old file was left as it is".into());
+        }
         for n in ["book.json", "book.json.bak", "book.json.tmp"] {
             let _ = std::fs::remove_file(self.dir.join(n));
         }
-        Ok(())
+        Ok(Some(Opened::Book(json)))
     }
 }
 
 impl Store for SqlStore {
     fn open(&mut self) -> Result<Opened, String> {
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        let found = self.keychain.get()?;
+        let found = self.keychain.get();
         if !self.db_path().exists() {
-            let key = match found {
+            let key = match found? {
                 Some(k) => k,
                 None => {
                     let k = wrap::random();
@@ -200,15 +237,10 @@ impl Store for SqlStore {
             };
             self.key = Some(key);
             self.conn = None;
-            return match std::fs::read_to_string(self.dir.join("book.json")) {
-                Ok(json) => {
-                    self.migrate(&json)?;
-                    Ok(Opened::Book(json))
-                }
-                Err(_) => Ok(Opened::Fresh),
-            };
+            return Ok(self.migrate()?.unwrap_or(Opened::Fresh));
         }
-        if let Some(k) = found {
+        // A Keychain that can't be read is treated like a missing key: the password or recovery key can still open it.
+        if let Ok(Some(k)) = found {
             if connect(&self.db_path(), &k, false).is_ok() {
                 return self.opened(k);
             }
@@ -225,8 +257,12 @@ impl Store for SqlStore {
 
     fn save(&mut self, json: &str) -> Result<(), String> {
         let c = self.conn(true)?;
-        c.execute("INSERT INTO doc (id, json, saved) VALUES (1, ?1, datetime('now')) \
-            ON CONFLICT (id) DO UPDATE SET json = excluded.json, saved = excluded.saved", [json]).map_err(|e| e.to_string())?;
+        c.execute(
+            "INSERT INTO doc (id, json, saved) VALUES (1, ?1, datetime('now')) \
+            ON CONFLICT (id) DO UPDATE SET json = excluded.json, saved = excluded.saved",
+            [json],
+        )
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 
